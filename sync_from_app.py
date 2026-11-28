@@ -5,12 +5,12 @@ Copies what the AR page shares with the Android app, so the foil looks match exa
   - the GLSL wrapper pieces from HoloShaders.kt (PREFIX, EXTRAS, fragment main)
   - the synthesised pack sounds (res/raw/pack_*.wav)
 Run after changing the app's shaders or sounds:  python3 sync_from_app.py [path/to/CardCollection/app/src/main]
-The default path is a checkout of General-Android-Apps next to this repo. The app is never modified.
+The default path is CardCollection/ in this repo. The app is never modified.
 """
 import os, re, shutil, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-app = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "General-Android-Apps", "CardCollection", "app", "src", "main")
+app = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "CardCollection", "app", "src", "main")
 kt = open(os.path.join(app, "java", "com", "senjumomo", "cards", "holo", "HoloShaders.kt")).read()
 core = open(os.path.join(app, "res", "raw", "holo_core.agsl")).read()
 

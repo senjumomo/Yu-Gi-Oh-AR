@@ -1,8 +1,11 @@
 # Yu-Gi-Oh! AR (formerly PackVR): pack opening on the Meta Quest
 
+This repo also holds **Card Binder**, the Android collection tracker, in [`CardCollection/`](CardCollection/).
+
+
 A web page you open in the **Meta Quest Browser**. Booster packs float in front of you through the
 passthrough cameras; you pick one, tear it open by hand, and the cards come out one at a time. It does
-**pack opening only** and lives in its own repo, separate from the Android apps in `senjumomo/General-Android-Apps`.
+**pack opening only** and sits next to the Android app it shares its foil shader with (`CardCollection/`, see its README).
 
 ## Using it
 1. Host the folder over HTTPS (WebXR needs it): turn on GitHub Pages for the repo (Settings → Pages →
@@ -42,7 +45,7 @@ passthrough cameras; you pick one, tear it open by hand, and the cards come out 
 - **Atmosphere** (`js/fx.js`): a haze behind the stage, drifting motes, god rays, shockwave rings, glow
   behind cards, the tear guide and loading ring. On the headset it thins itself out if the frame rate drops.
 - **The foil is the app's own shader.** `sync_from_app.py` copies the shader core and wrapper from
-  `CardCollection/app/src/main/res/raw/holo_core.agsl` (in General-Android-Apps) + `HoloShaders.kt` into `gen/holo_shaders.js`, and the
+  `CardCollection/app/src/main/res/raw/holo_core.agsl` (this repo) + `HoloShaders.kt` into `gen/holo_shaders.js`, and the
   sounds into `sounds/`. Run `python3 sync_from_app.py` after changing either in the app; never edit
   `gen/` by hand. The foil's "tilt" comes from where a fixed room light reflects given the card's
   orientation and your head position (`updateTilt` in `js/shaders.js`). Interface blips are generated in
