@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Stamp the page's module URLs with a hash of the code, so a browser can never mix old and new files.
 
-GitHub Pages lets a browser reuse a file for 10 minutes, and PackVR is several modules: right after an
+GitHub Pages lets a browser reuse a file for 10 minutes, and this page is several modules: right after an
 update, a reload could pair the new index.html with old cached modules and break. index.html's import map
 points every module at `file.js?v=<hash of all the code>`, so any change gives all of them new addresses.
-Run this before committing changes to PackVR/js or PackVR/gen (sync_from_app.py, then this).
+Run this before committing changes to js/ or gen/ (sync_from_app.py, then this).
 """
 import hashlib
 import pathlib

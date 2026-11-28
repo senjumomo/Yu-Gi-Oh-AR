@@ -1,13 +1,13 @@
-# Card Binder AR: pack opening on the Meta Quest
+# Yu-Gi-Oh! AR (formerly PackVR): pack opening on the Meta Quest
 
 A web page you open in the **Meta Quest Browser**. Booster packs float in front of you through the
 passthrough cameras; you pick one, tear it open by hand, and the cards come out one at a time. It does
-**pack opening only** and is separate from the Android app (nothing here touches `CardCollection/`).
+**pack opening only** and lives in its own repo, separate from the Android apps in `senjumomo/General-Android-Apps`.
 
 ## Using it
 1. Host the folder over HTTPS (WebXR needs it): turn on GitHub Pages for the repo (Settings → Pages →
    Deploy from a branch → pick the branch, folder `/ (root)`), then open
-   `https://<user>.github.io/<repo>/PackVR/` in the Quest Browser. (On a free GitHub plan, Pages only
+   `https://senjumomo.github.io/Yu-Gi-Oh-AR/` in the Quest Browser. (On a free GitHub plan, Pages only
    works while the repository is public.)
 2. On the start page search for a set (name or code; its pack shows in the corner), choose **Graphics**
    (*Sharp* renders the headset view bigger; *Smooth* is lighter if it ever stutters), tap **Enter AR**
@@ -42,25 +42,25 @@ passthrough cameras; you pick one, tear it open by hand, and the cards come out 
 - **Atmosphere** (`js/fx.js`): a haze behind the stage, drifting motes, god rays, shockwave rings, glow
   behind cards, the tear guide and loading ring. On the headset it thins itself out if the frame rate drops.
 - **The foil is the app's own shader.** `sync_from_app.py` copies the shader core and wrapper from
-  `CardCollection/app/src/main/res/raw/holo_core.agsl` + `HoloShaders.kt` into `gen/holo_shaders.js`, and the
-  sounds into `sounds/`. Run `python3 PackVR/sync_from_app.py` after changing either in the app; never edit
+  `CardCollection/app/src/main/res/raw/holo_core.agsl` (in General-Android-Apps) + `HoloShaders.kt` into `gen/holo_shaders.js`, and the
+  sounds into `sounds/`. Run `python3 sync_from_app.py` after changing either in the app; never edit
   `gen/` by hand. The foil's "tilt" comes from where a fixed room light reflects given the card's
   orientation and your head position (`updateTilt` in `js/shaders.js`). Interface blips are generated in
   `js/sound.js`.
 - Card images come through **wsrv.nl** (a free image relay): YGOPRODeck's image server doesn't allow web
   pages to use its pictures in 3D (no CORS header) and the relay adds it. Card data, exchange rates and the
   card back come straight from their sources. No card art is stored in the repo.
-- **After changing anything in `js/` or `gen/`, run `python3 PackVR/tools/stamp.py`.** GitHub Pages lets a
+- **After changing anything in `js/` or `gen/`, run `python3 tools/stamp.py`.** GitHub Pages lets a
   browser keep a file for ten minutes, and this page is several modules; the script gives every module a new
   address (a hash of the code, in the import map in `index.html`) so a reload can't mix old and new.
 - Icons are Material Design icons (Apache License 2.0).
 
 ## Testing without a headset
-`node PackVR/tools/e2e.mjs` runs the flat preview in headless Chromium (mouse as the hand) through pick,
+`node tools/e2e.mjs` runs the flat preview in headless Chromium (mouse as the hand) through pick,
 put back, tear, previous, skip, the summary, open another, the year picker and exit.
-`node PackVR/tools/e2e-xr.mjs` (`HANDS=1` pointing and pinching with bare hands, `DIRECT=1` reaching out and
+`node tools/e2e-xr.mjs` (`HANDS=1` pointing and pinching with bare hands, `DIRECT=1` reaching out and
 touching with bare hands, no controllers) runs an emulated Quest 3 (Meta's IWER, `tools/iwer.min.js`) through a
-real `immersive-ar` session, including the menu bar buttons. `node PackVR/tools/shots-rare.mjs` forces a
+real `immersive-ar` session, including the menu bar buttons. `node tools/shots-rare.mjs` forces a
 line-up with big pulls and takes screenshots of the effects. All need Playwright installed globally, use
 curl for the real network data (cached in the system temp folder), and pass `?fx=2` so the slow test machine doesn't
 trigger the thinning-out (the emulated-hand runs also pass `&confirm=30`, because "Sure?" would time out).

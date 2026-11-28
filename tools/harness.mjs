@@ -1,4 +1,4 @@
-// Shared setup for the end-to-end checks: a local web server for PackVR, headless Chromium with software
+// Shared setup for the end-to-end checks: a local web server for this page, headless Chromium with software
 // WebGL, and external requests (YGOPRODeck, the image relay, Yugipedia, exchange rates) fetched with curl
 // and cached, so the page sees the real data. Needs Playwright installed globally.
 import { createRequire } from "node:module";

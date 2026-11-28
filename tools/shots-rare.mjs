@@ -1,7 +1,7 @@
 // Screenshots of the big-pull effects (rarity banner, god rays, glow, shockwave) in the flat preview.
 // It swaps the pack's nine cards for a hand-picked line-up (commons, a Rare, a Super, an Ultra, a Secret),
 // because waiting for a real one would take forever. Look at the PNGs it writes.
-//   node PackVR/tools/shots-rare.mjs [outDir] [setName]
+//   node tools/shots-rare.mjs [outDir] [setName]
 import { launch } from "./harness.mjs";
 
 const out = process.argv[2] || "/tmp/packvr-rare";

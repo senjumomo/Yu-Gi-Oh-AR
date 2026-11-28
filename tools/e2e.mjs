@@ -1,7 +1,7 @@
 // End-to-end check of the AR page in its flat on-screen preview (no headset needed).
 // The mouse stands in for a hand: pick a pack, put it back, tear it, look at the cards, go back a card,
 // skip ahead, inspect cards in the summary, open another pack, browse by year, exit.
-//   node PackVR/tools/e2e.mjs [outDir] [setName]
+//   node tools/e2e.mjs [outDir] [setName]
 import { launch } from "./harness.mjs";
 
 const out = process.argv[2] || "/tmp/packvr-e2e";

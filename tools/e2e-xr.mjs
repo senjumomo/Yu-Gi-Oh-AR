@@ -1,7 +1,7 @@
 // End-to-end check of the real headset path: an emulated Meta Quest 3 (Meta's IWER) starts an
 // immersive-ar session, and an emulated controller points at things and pulls its trigger (a pinch
 // does the same). Verifies picking, tearing, grabbing and throwing through the XR input code.
-//   node PackVR/tools/e2e-xr.mjs [outDir] [setName]
+//   node tools/e2e-xr.mjs [outDir] [setName]
 //   HANDS=1   bare hands, pointing and pinching from a distance (no controllers)
 //   DIRECT=1  bare hands reaching out and pinching things where they float
 import fs from "node:fs";
