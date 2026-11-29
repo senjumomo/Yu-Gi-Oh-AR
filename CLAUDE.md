@@ -38,6 +38,15 @@ covers the app. Read the relevant one before changing it.
   or `center` (decisions: respond/pass, Continue, rematch). Activations go through `holdShowcase()` (card + text + Continue);
   never replace it with a bare sleep or players cannot read what the opponent did.
   Card data (`ygo` ids, stats) was checked against YGOPRODeck; verify any new card the same way.
+  **Deck library / popup:** `data/vanilla.json` (673 Normal Monsters from YGOPRODeck, refresh with `tools/update-vanilla.py`) is
+  registered at startup by `registerVanilla` (keys `y<ygoId>`, so a deck is just a list of card keys); `js/decklib.js` has the pure
+  logic (themes, `validateDeck` 40-60 cards / 3 copies, `.ydk` + name import, export, `DeckStore` = localStorage
+  `yugioh.decks.v1`) and `js/deckui.js` the DOM carousel/builder (prefs `yugioh.mine`, `yugioh.opp`). Card images on the page are
+  plain `<img>` from images.ygoprodeck.com; WebGL textures need the wsrv.nl relay. In the scene, tapping a card opens `cardPop`
+  (big card + text + the `where: "popup"` menu items from `itemsFor()`); picking something that needs a target closes it
+  (`ui.mode` set → popup steps aside). Opponent cards get Close only. Tests: `node --test tests/*.test.mjs` (the directory form
+  `tests/` does not work), `tools/e2e-decks.mjs`, scenarios L (popup) and M (showcase/Continue/Last move) in `tools/e2e-duel.mjs`.
+  In e2e scripts menu buttons fade in: use `waitBtn`, and don't edit files while a suite runs (the page is served live).
 
 ## Environment setup (cloud container)
 

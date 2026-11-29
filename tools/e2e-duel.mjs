@@ -79,6 +79,16 @@ async function perform(a) {
     case "toMain2": await clickBtn("Main Phase 2"); break;
     case "endTurn": await clickBtn("End Turn"); break;
     case "discard": await clickCard(a.uid); break;
+    case "choose": {                                     // a card picked out of an effect's list: the Deck viewer (it pages), or a card on the board
+      for (let page = 0; page < 8; page++) {
+        const vc = await where.viewerCard(a.uid);
+        if (vc) { await click(vc, "offered card " + a.uid); break; }
+        const more = await h.hook(() => { const d = __packvr.duel.debug; const b = d.btns.find((q) => q.interactive() && /^More cards/.test(q.st.text || "")); return b ? d.screenOf(b.face, __packvr.camera) : null; });
+        if (more && (await h.hook(() => !!__packvr.duel.debug.ui.viewer))) { await click(more, "More cards"); await h.sleep(300); continue; }
+        await clickCard(a.uid); break;
+      }
+      break;
+    }
     default: return false;
   }
   // it worked if the engine took the action (you are often asked again at once, so count actions, not "awaiting")
@@ -308,7 +318,8 @@ const lastBtn = await h.hook(() => { const d = __packvr.duel.debug, b = Object.v
 await click(lastBtn, "Last move");
 await h.wait(() => __packvr.duel.debug.holding, null, "Last move shows it again", 20000);
 ok(true, "M. 'Last move' shows the latest activation again");
-await clickBtn("Continue"); await h.sleep(500);
+if (await where.button("Continue")) await clickBtn("Continue");          // (at test speed the replay can already be over)
+await h.sleep(500);
 
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");

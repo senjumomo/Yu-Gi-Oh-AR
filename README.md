@@ -73,6 +73,14 @@ What they can't check: how it feels on the headset (comfort, hand tracking, perf
 Pick **Duel the AI** on the start page, choose a deck, and play a full Yu-Gi-Oh! duel on a real-sized playmat (5.9 × 8.6 cm
 cards, about 70 cm wide) on your table in mixed reality, or on screen with the mouse. The AI plays the other deck.
 
+- **Decks:** a rail of deck cards (carousel) with the deck's hero card, its colours and what is in it. There are 13 ready-made
+  themed decks (Dragons, Warriors, Spellcasters, Fiends, Beasts, Machines, Aqua, Insects, Undead, Stone, Storm, and the two
+  originals), and the card pool is every **Normal Monster** in the game (673 of them, from YGOPRODeck, baked into
+  `data/vanilla.json`; `python3 tools/update-vanilla.py` refreshes it) plus the 40 scripted cards (the effect monsters, Spells and Traps). **New deck** (or editing one of the ready-made decks)
+  opens the deck builder: browse/search/filter the pool, tap to add (max 3 copies, 40-60 cards), save it (kept in this browser),
+  **Import** a `.ydk` file or a plain list of card names, **Export** back out. The opponent can be a specific deck or
+  **Surprise me**.
+
 - **Your turn:** point at (or pinch) a card in your hand or on your field, and its options (**Summon**, **Set**, **Activate**,
   **Attack**, **Flip Summon**, a position change) pop up right on the card. Level 5+ monsters ask you to tap the monsters to
   Tribute. In the Battle Phase tap a monster, then what to attack (or **Direct attack**). **Battle Phase**, **Main Phase 2** and
@@ -84,8 +92,11 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
   played it, its name and its effect text, held long enough to read (longer for the opponent's, and for long text).
   **Continue** moves on early, **Last move** (left of the mat) shows it again, and damage says what caused it
   ("Magic Cylinder: you take 2000 damage").
-- **Reading cards:** tapping any face-up card (or one of yours) shows it large on the left, in the foil shader, with its
-  text. Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
+- **Reading cards and choosing what to do:** tap any card you can see and it comes up **big in front of you** (foil shader,
+  name, type, stats and effect text) with what you can do with it as buttons right beside it: **Summon**, **Set**,
+  **Activate**, **Attack**, **Flip Summon**, a position change, and **Close**. The opponent's cards pop up the same way, to read,
+  with only **Close**. Picking something from the menu steps the popup aside so you can tap the target (a monster to Tribute,
+  something to attack, a card to discard). Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
 - **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and
   **Face me** fine-tune it. The mat starts about 50 cm in front of you, 50 cm below your eyes.
 - **Effects you'll meet:** Flip effects (Man-Eater Bug destroys a monster, Hane-Hane bounces one), "sent to the Graveyard"
@@ -96,8 +107,8 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
 - **Reading the table:** every face-up monster has an ATK/DEF plate (green = boosted), the opponent's last actions show under
   "Your turn", and resting the pointer on any card for a moment reads it on the left. **Speed ×2** (left of the mat) doubles
   the animations.
-- **What's in it:** 20 monsters (16 vanilla, 4 with effects), 14 Spells, 6 Traps, two 40-card starter decks (`js/duel_cards.js`).
-  Real card scans load from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
+- **What's in it:** 20 scripted monsters (16 vanilla, 4 with effects), 14 Spells, 6 Traps (`js/duel_cards.js`), plus every other
+  Normal Monster registered from `data/vanilla.json` (`registerVanilla`), and the decks above. Real card scans load from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
 - **Simplified:** Sangan and Witch of the Black Forest have no "once per turn / same name" lock; equips go on your own monsters
   only; flip effects activate after the Summon's response window; no damage-step timing.
 - **Not there yet:** Fusion/Synchro/Xyz, Field and Continuous cards, Counter Traps, online play.
@@ -106,11 +117,15 @@ How it is built:
 - `js/duel_engine.js`: the rules (phases, summons and tributes, battle, Spells/Traps/Quick-Play with a chain and response
   windows, Equip Spells, triggered effects, control change, and decisions in the middle of an effect via `s.choice`).
   Plain JS, no DOM, runs in Node. The state is plain JSON.
-- `js/duel_cards.js`: the cards and decks. `js/duel_ai.js`: the opponent (it only picks one of the engine's legal actions).
+- `js/duel_cards.js`: the scripted cards. `js/decklib.js`: the deck library (themes, validation, `.ydk`/name import, export,
+  `DeckStore` in localStorage). `js/deckui.js`: the deck carousel and builder on the start page (DOM, not 3D).
+  `js/duel_ai.js`: the opponent (it only picks one of the engine's legal actions).
 - `js/duel_scene.js`: the mat, cards and menus in three.js. It plays the engine's *events* one at a time (so cards move in the
   order things happened) and checks afterwards that what it shows matches the engine. `js/duel_art.js`: the mat and the
   made-up card faces.
-- Tests: `node --test tests/duel.test.mjs` (rules, 300 AI-vs-AI duels), `node tools/e2e-duel.mjs` (plays by clicking the
+- Tests: `node --test tests/*.test.mjs` (rules, 300 AI-vs-AI duels, deck library), `node tools/e2e-decks.mjs` (the deck
+  screens: carousel, builder, import/export, saving), `node tools/e2e-duel.mjs` (plays by clicking the
   on-screen menus in headless Chromium, then lets the AI play a whole duel in the scene), `node tools/e2e-duel-xr.mjs`
   (emulated Quest 3: aim and pull the trigger, `HANDS=1` / `DIRECT=1` for bare hands, drag the mat).
-  `node tools/shots-duel.mjs` just saves screenshots.
+  `node tools/shots-duel.mjs` / `shots-duel-ux.mjs` / `shots-decks.mjs` just save screenshots. Page parameters for tests:
+  `?mode=duel&seed=N&first=0|1&duelspeed=N&autoduel=1&mydeck=<id>&oppdeck=<id>`.
