@@ -8,7 +8,7 @@ loaded while you play and never stored here):
 Run it when new cards come out:  python3 tools/update-vanilla.py"""
 import json, pathlib, subprocess
 
-SETS = {"LOB": "Legend of Blue Eyes White Dragon"}
+SETS = {"LOB": "Legend of Blue Eyes White Dragon", "MRD": "Metal Raiders"}
 
 raw = subprocess.run(["curl", "-s", "-A", "CardBinder/2.0 (Android)", "https://db.ygoprodeck.com/api/v7/cardinfo.php"], capture_output=True, check=True).stdout
 cards = json.loads(raw)["data"]
@@ -34,14 +34,14 @@ def dump(rows):
 van = [[c["id"], c["name"], c["level"], c["atk"], c["def"], c["race"], c["attribute"]]
        for c in cards if c["type"] in ("Normal Monster", "Normal Tuner Monster") and c.get("atk") is not None and c.get("def") is not None and c.get("level")]
 van.sort(key=lambda r: r[1].lower())
-(here / "vanilla.json").write_text(dump(van))
+(here / "vanilla.json").write_text(dump(van), encoding="utf-8")
 
 allc = sorted(([c["id"], c["name"], code(c)] for c in cards if code(c)), key=lambda r: r[1].lower())
-(here / "allcards.json").write_text(dump(allc))
+(here / "allcards.json").write_text(dump(allc), encoding="utf-8")
 
 sets = {}
 for k, name in SETS.items():
     ids = sorted({c["id"] for c in cards for cs in c.get("card_sets", []) if cs["set_name"] == name})
     sets[k] = {"name": name, "ids": ids}
-(here / "sets.json").write_text(json.dumps(sets, ensure_ascii=False, separators=(",", ":")) + "\n")
+(here / "sets.json").write_text(json.dumps(sets, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 print(len(van), "plain monsters,", len(allc), "cards in all,", {k: len(v["ids"]) for k, v in sets.items()}, "set cards")

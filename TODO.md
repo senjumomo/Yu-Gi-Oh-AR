@@ -67,7 +67,53 @@ A Field Spell takes a Spell/Trap zone and replaces your previous one; Armed Ninj
 face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / same name" lock; flip effects activate after the Summon's response window.
 
 ## Skipped (needs engine work)
-(An agent adds lines here: card name, set, why.)
+### Metal Raiders (MRD)
+- **Extra Deck / Fusion Summon (15 cards)**: *B. Skull Dragon, Bickuribox, Cyber Saurus, Flame Ghost, Giltia the D. Knight, Karbonala Warrior, Kaminari Attack, Kwagar Hercules, Labyrinth Tank, Musician King, Punished Eagle, Rabid Horseman, Reaper of the Nightmare, Roaring Ocean Snake, Skull Knight* — MRD: needs 15-card Extra Deck and Fusion Summon mechanics.
+- **Counter Traps / Spell Speed 3 (4 cards)**: *Horn of Heaven, Magic Jammer, Seven Tools of the Bandit, Solemn Judgment* — MRD: needs Counter Trap / Spell Speed 3 chaining and cost mechanics.
+- **Special Summon Conditions (5 cards)**: *Gate Guardian, Harpie Lady Sisters, Elegant Egotist, Great Moth, Larvae Moth* — MRD: needs Special Summon from hand/Deck conditions and procedures.
+- **Monster Ignition / Field Activation (7 cards)**: *Barrel Dragon, Blast Juggler, Cannon Soldier, Catapult Turtle, Cocoon of Evolution, The Little Swordsman of Aile, Time Wizard* — MRD: needs Main Phase monster Ignition/field activation actions.
+- **Attribute Booster Auras (6 cards)**: *Bladefly, Hoshiningen, Little Chimera, Milus Radiant, Star Boy, Witch's Apprentice* — MRD: needs monster continuous attribute aura support in `refreshFields`.
+- **Direct Attack Monster Abilities (6 cards)**: *Jinzo #7, Leghul, Mystic Lamp, Ooguchi, Queen's Double, Rainbow Flower* — MRD: needs monster direct attack bypass in `legalActions` when opponent controls monsters.
+- **Battle Damage Triggers (4 cards)**: *Masked Sorcerer, Robbin' Goblin, The Bistro Butcher, White Magical Hat* — MRD: needs damage step / battle damage trigger support.
+- **Quick / Battle Effect Monsters (4 cards)**: *Kazejin, Kuriboh, Sanga of the Thunder, Suijin* — MRD: needs Damage Step Quick Effects and hand activations during battle.
+- **Standby Phase / Turn Counter Triggers (4 cards)**: *Castle of Dark Illusions, Mushroom Man #2, Pumpking the King of Ghosts, Steel Scorpion* — MRD: needs multi-turn Standby Phase effect triggers.
+- **Battle Position Change Triggers (4 cards)**: *Crass Clown, Dream Clown, Tainted Wisdom, Yado Karu* — MRD: needs triggers for monster battle position changes.
+- **Continuous Equip Standby / Special Mechanics (5 cards)**: *Germ Infection, Paralyzing Potion, Ring of Magnetism, Stim-Pack, Sword of Deep-Seated* — MRD: needs continuous equip standby degradation, per-monster attack locks, attack redirection, and non-monster Graveyard trigger hooks.
+- **GY-to-Hand Retrieval (2 cards)**: *Magician of Faith, Mask of Darkness* — MRD: engine lacks Graveyard-to-hand retrieval helper (`H.toHand` only accepts `mz` and `H.searchToHand` only accepts `deck`).
+- **Deck Inspection / Reordering (1 card)**: *Big Eye* — MRD: needs deck top reordering UI/stage.
+- **Dual Triggers (1 card)**: *The Immortal of Thunder* — MRD: engine only supports a single string trigger (`e.trigger`) per card, not dual Flip and sentToGy triggers.
+- **Attack Cost Hook (1 card)**: *Dark Elf* — MRD: needs attack declaration LP payment cost hook.
+- **Attack Declaration Coin Toss (1 card)**: *Jirai Gumo* — MRD: needs attack declaration trigger for attacking monster.
+- **Battle Destruction Trigger (1 card)**: *The Unhappy Maiden* — MRD: `sentToGy` trigger does not differentiate battle destruction vs card effect.
+- **Dynamic Stat Swap (1 card)**: *Shield & Sword* — MRD: needs turn-duration original ATK/DEF swap in engine.
+- **Hand Discard Monster Activation (1 card)**: *Thunder Dragon* — MRD: engine only allows monsters in hand to Summon or Set.
+- **Destruction Substitution (1 card)**: *Fake Trap* — MRD: needs trap destruction substitution hook.
+- **Continuous Attacker Debuff (1 card)**: *Electric Lizard* — MRD: needs persistent tracking of which attacker cannot attack on next turn.
+- **Dynamic Stat Calculation Hooks (4 cards)**: *Lava Battleguard, Swamp Battleguard, Muka Muka, Shadow Ghoul* — MRD: `atk(c)` has no hooks for dynamic monster effect ATK calculation based on board, hand, or GY state.
 
 ## Report
-(An agent adds its report here when done.)
+### Task 1: Metal Raiders (MRD) Set Scripting (branch `gemini/metal-raiders`)
+- **What was scripted**:
+  - Added `"MRD": "Metal Raiders"` to `SETS` in `tools/update-vanilla.py`, regenerated `data/sets.json`.
+  - 64 cards in Metal Raiders are now playable in duel mode (51 Normal Monsters via `data/vanilla.json`, 5 existing scripted cards + 2 vanilla base cards, and 8 newly scripted cards).
+  - 8 new cards scripted in `js/duel_cards.js` with verified `META` entries:
+    - `Block Attack` (Normal Spell, Common)
+    - `Tremendous Fire` (Normal Spell, Common)
+    - `Soul Release` (Normal Spell, Common)
+    - `Tribute to the Doomed` (Normal Spell, Super Rare)
+    - `The Cheerful Coffin` (Normal Spell, Common)
+    - `Share the Pain` (Normal Spell, Common)
+    - `Princess of Tsurugi` (Flip Effect Monster, Rare)
+    - `Dragon Piper` (Flip Effect Monster, Common)
+  - Created 3 legal, MRD-exclusive theme decks in `js/decklib.js`:
+    - `mrd:beatdown` ("MRD: Skulls & Raiders", Hero: Summoned Skull)
+    - `mrd:burn` ("MRD: Fire & Needles", Hero: Princess of Tsurugi)
+    - `mrd:guardians` ("MRD: Machine & Beast", Hero: Garnecia Elefantis)
+  - Added `tests/mrd.test.mjs` with 11 tests covering IDs, rarities, card mechanics, deck legality, and AI-vs-AI duels.
+  - Stamped modules with `python tools/stamp.py`.
+- **What was skipped**:
+  - 80 cards requiring engine work (Extra Deck Fusion, Counter Traps, Ignition/field activation, Standby triggers, position change triggers, GY-to-hand retrieval, damage step battle triggers, etc.) — all detailed in "Skipped (needs engine work)" above.
+- **What failed**:
+  - Initial `update-vanilla.py` and `stamp.py` failed with `UnicodeEncodeError` on Windows default `cp1252`; fixed by specifying `encoding="utf-8"`.
+- **What could not be tested**:
+  - Real Quest headset comfort, hand tracking feel (pinch/poke), mat positioning in physical AR, and headset rendering frame rates. All tested via headless Node unit/integration tests.

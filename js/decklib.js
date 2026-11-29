@@ -149,13 +149,42 @@ function lobDecks() {
   });
 }
 
+// ---- decks made only from Metal Raiders cards (2002 set) -----------------------------------------------------
+const MRD_DECKS = [
+  { id: 'mrd:beatdown', name: 'MRD: Skulls & Raiders', tag: 'Metal Raiders: Summoned Skull leads high-ATK beatsticks into battle.', hero: 'Summoned Skull', cards: {
+    'Summoned Skull': 3, '7 Colored Fish': 3, 'Battle Steer': 3, 'Leogun': 3, 'Bottom Dweller': 3,
+    'Ryu-Kishin Powered': 3, 'Blue-Winged Crown': 3, 'Sangan': 2, 'Witch of the Black Forest': 2,
+    'Tribute to the Doomed': 3, 'Block Attack': 2, 'Share the Pain': 2, 'Soul Release': 2,
+    'Change of Heart': 1, 'Heavy Storm': 1, 'Mirror Force': 1, 'Tremendous Fire': 3 } },
+  { id: 'mrd:burn', name: 'MRD: Fire & Needles', tag: 'Metal Raiders: burn, stall with high-DEF shields, and punish Spell/Traps.', hero: 'Princess of Tsurugi', cards: {
+    'Princess of Tsurugi': 3, 'Prevent Rat': 3, 'Illusionist Faceless Mage': 3, 'Trent': 2, 'Ocubeam': 2,
+    'Saggi the Dark Clown': 2, 'Dragon Piper': 2, 'Sangan': 3, 'Witch of the Black Forest': 3,
+    'Flame Cerebrus': 2, 'Tremendous Fire': 3, 'Tribute to the Doomed': 2, 'Block Attack': 3,
+    'The Cheerful Coffin': 2, 'Soul Release': 2, 'Mirror Force': 1, 'Change of Heart': 1, 'Heavy Storm': 1 } },
+  { id: 'mrd:guardians', name: 'MRD: Machine & Beast', tag: 'Metal Raiders: heavy beasts and machines crush the opposition.', hero: 'Garnecia Elefantis', cards: {
+    'Garnecia Elefantis': 2, 'Launcher Spider': 2, '7 Colored Fish': 3, 'Battle Steer': 3,
+    'Ground Attacker Bugroth': 3, 'Armored Lizard': 3, 'Armored Zombie': 3, 'Hunter Spider': 3,
+    'Gazelle the King of Mythical Beasts': 3, 'Sangan': 2, 'Witch of the Black Forest': 2,
+    'Block Attack': 2, 'Tribute to the Doomed': 2, 'Share the Pain': 2, 'Heavy Storm': 1,
+    'Mirror Force': 1, 'Change of Heart': 1, 'Tremendous Fire': 2 } },
+];
+/** The Metal Raiders decks (by card name), skipping a card the duel does not have. */
+function mrdDecks() {
+  const byName = new Map(cardsList().map((c) => [c.name, c.id]));
+  return MRD_DECKS.map((d) => {
+    const keys = [];
+    for (const [name, n] of Object.entries(d.cards)) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) keys.push(k); }
+    return { id: d.id, name: d.name, tag: d.tag, cards: sortDeck(keys), hero: byName.get(d.hero) || keys[0], kind: 'preset' };
+  });
+}
+
 /** All ready-made decks: the two hand-tuned starters, then one per theme. */
 export function presetDecks() {
   const starters = [
     { id: 'theme:starter-dragons', name: 'Dragons & Warriors', tag: 'The classic: big hitters and traps.', cards: sortDeck(STARTER_DECKS.dragons_and_warriors.cards), hero: 'blue_eyes_white_dragon', kind: 'preset' },
     { id: 'theme:starter-casters', name: 'Spellcasters & Fiends', tag: 'Magic, monsters and tricks.', cards: sortDeck(STARTER_DECKS.spellcasters_and_fiends.cards), hero: 'dark_magician', kind: 'preset' },
   ];
-  return [...starters, ...lobDecks(), ...THEMES.map(buildThemeDeck)];
+  return [...starters, ...lobDecks(), ...mrdDecks(), ...THEMES.map(buildThemeDeck)];
 }
 
 // ---- import / export -----------------------------------------------------------------------------------------------------

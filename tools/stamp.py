@@ -21,9 +21,9 @@ v = digest.hexdigest()[:8]
 mods = [f"./{f.relative_to(root).as_posix()}" for f in files]
 imap = '{ "imports": {\n    "three": "./vendor/three.module.js",\n' + ",\n".join(f'    "{m}": "{m}?v={v}"' for m in mods) + "\n  } }"
 page = root / "index.html"
-html = page.read_text()
+html = page.read_text(encoding="utf-8")
 html, n1 = re.subn(r'<script type="importmap">.*?</script>', lambda m: f'<script type="importmap">{imap}</script>', html, flags=re.S)
 html, n2 = re.subn(r'<script type="module" src="[^"]*"></script>', f'<script type="module" src="./js/main.js?v={v}"></script>', html)
 assert n1 == 1 and n2 == 1, "index.html no longer has the import map / module script this expects"
-page.write_text(html)
+page.write_text(html, encoding="utf-8")
 print(f"stamped {len(mods)} modules with v={v}")

@@ -177,6 +177,89 @@ spell('swords_of_revealing_light', 'Swords of Revealing Light', 'normal',
   endPhase: (H, s, c, turnPlayer) => { if (turnPlayer !== c.ctrl && --c.timer <= 0) H.destroy(s, c.uid); },
 });
 
+// ---- MRD Spells ----
+spell('block_attack', 'Block Attack', 'normal', 'Target 1 face-up Attack Position monster your opponent controls; change that target to face-up Defense Position.', fx({ target: { who: 'opp', faceUp: true, pos: 'atk' }, do: 'defense' }));
+
+spell('tremendous_fire', 'Tremendous Fire', 'normal', "Inflict 1000 points of damage to your opponent's Life Points and 500 points of damage to your Life Points.", {
+  speed: 1,
+  canActivate: () => true,
+  resolve: (H, s, link) => {
+    H.damage(s, 1 - link.ctrl, 1000);
+    H.damage(s, link.ctrl, 500);
+  },
+});
+
+spell('soul_release', 'Soul Release', 'normal', 'Target up to 5 cards in any Graveyard(s); banish them.', {
+  speed: 1,
+  canActivate: (H, s) => [0, 1].some((p) => s.players[p].gy.some((u) => s.cards[u].id)),
+  resolve: (H, s, link) => {
+    const gyCards = [0, 1].flatMap((p) => s.players[p].gy.filter((u) => s.cards[u].id));
+    if (!gyCards.length) return;
+    H.ask(s, { player: link.ctrl, kind: 'gy', options: gyCards, count: Math.min(5, gyCards.length), stage: 'banish', link });
+  },
+  stages: { banish: (H, s, link, picked) => picked.forEach((u) => H.banish(s, u)) },
+});
+
+spell('tribute_to_the_doomed', 'Tribute to the Doomed', 'normal', 'Discard 1 card, then target 1 monster on the field; destroy it.', {
+  speed: 1,
+  targets: (H, s) => [0, 1].flatMap((p) => H.monsters(s, p).map((c) => c.uid)),
+  canActivate: (H, s, ctrl, self) => {
+    const otherInHand = s.players[ctrl].hand.filter((u) => u !== self.uid).length;
+    const hasMonsters = [0, 1].some((p) => H.monsters(s, p).length > 0);
+    return otherInHand >= 1 && hasMonsters;
+  },
+  resolve: (H, s, link) => {
+    const inHand = s.players[link.ctrl].hand;
+    if (!inHand.length) {
+      if (link.target && s.cards[link.target]?.loc === 'mz') H.destroy(s, link.target);
+      return;
+    }
+    H.ask(s, { player: link.ctrl, kind: 'hand', options: inHand, count: 1, stage: 'discard', link });
+  },
+  stages: {
+    discard: (H, s, link, picked) => {
+      picked.forEach((u) => H.discard(s, u));
+      if (link.target && s.cards[link.target]?.loc === 'mz') H.destroy(s, link.target);
+    },
+  },
+});
+
+spell('the_cheerful_coffin', 'The Cheerful Coffin', 'normal', 'Discard up to 3 Monster Cards from your hand to the Graveyard.', {
+  speed: 1,
+  canActivate: (H, s, ctrl, self) => s.players[ctrl].hand.some((u) => u !== self.uid && H.def(s.cards[u]).kind === 'monster'),
+  resolve: (H, s, link) => {
+    const mons = s.players[link.ctrl].hand.filter((u) => H.def(s.cards[u]).kind === 'monster');
+    if (!mons.length) return;
+    H.ask(s, { player: link.ctrl, kind: 'hand', options: mons, count: Math.min(3, mons.length), stage: 'discard', link });
+  },
+  stages: { discard: (H, s, link, picked) => picked.forEach((u) => H.discard(s, u)) },
+});
+
+spell('share_the_pain', 'Share the Pain', 'normal', 'Tribute 1 monster; make your opponent Tribute 1 monster.', {
+  speed: 1,
+  canActivate: (H, s, ctrl) => H.monsters(s, ctrl).length >= 1 && H.monsters(s, 1 - ctrl).length >= 1,
+  resolve: (H, s, link) => {
+    const mine = H.monsters(s, link.ctrl).map((c) => c.uid);
+    if (!mine.length || !H.monsters(s, 1 - link.ctrl).length) return;
+    H.ask(s, { player: link.ctrl, kind: 'board', options: mine, count: 1, stage: 'mine', link });
+  },
+  stages: {
+    mine: (H, s, link, picked) => {
+      link.tribute1 = picked[0];
+      const theirs = H.monsters(s, 1 - link.ctrl).map((c) => c.uid);
+      if (!theirs.length) {
+        if (link.tribute1 && s.cards[link.tribute1]?.loc === 'mz') H.destroy(s, link.tribute1);
+        return;
+      }
+      H.ask(s, { player: 1 - link.ctrl, kind: 'board', options: theirs, count: 1, stage: 'theirs', link });
+    },
+    theirs: (H, s, link, picked) => {
+      if (link.tribute1 && s.cards[link.tribute1]?.loc === 'mz') H.destroy(s, link.tribute1);
+      if (picked[0] && s.cards[picked[0]]?.loc === 'mz') H.destroy(s, picked[0]);
+    },
+  },
+});
+
 // ---- Traps ----
 trap('dragon_capture_jar', 'Dragon Capture Jar', 'Change all face-up Dragon monsters on the field to Defense Position. While this card is face-up, they cannot change their battle positions.', {
   speed: 2, stays: true,
@@ -201,6 +284,39 @@ trap('two_pronged_attack', 'Two-Pronged Attack', 'Destroy 2 monsters you control
 // ---- Effect monsters ----
 monster('armed_ninja', 'Armed Ninja', 1, 300, 300, 'Warrior', 'EARTH', fx({ trigger: 'flip', target: { who: 'both', kind: 'spell', faceUp: true }, do: 'destroy' }), 'FLIP: Target 1 face-up Spell Card on the field; destroy it.');
 monster('reaper_of_the_cards', 'Reaper of the Cards', 5, 1380, 1930, 'Fiend', 'DARK', fx({ trigger: 'flip', target: { who: 'both', kind: 'trap', faceUp: true }, do: 'destroy' }), 'FLIP: Target 1 face-up Trap Card on the field; destroy it.');
+monster('princess_of_tsurugi', 'Princess of Tsurugi', 3, 900, 700, 'Warrior', 'WIND', {
+  speed: 1,
+  trigger: 'flip',
+  resolve: (H, s, link) => {
+    const opp = 1 - link.ctrl;
+    const n = H.spellTraps(s, opp).length;
+    if (n > 0) H.damage(s, opp, n * 500);
+  },
+}, "FLIP: Inflict 500 damage to your opponent for each Spell and Trap Card on your opponent's side of the field.");
+monster('dragon_piper', 'Dragon Piper', 3, 200, 1800, 'Pyro', 'FIRE', {
+  speed: 1,
+  trigger: 'flip',
+  resolve: (H, s) => {
+    let destroyed = false;
+    for (const p of [0, 1]) {
+      for (const c of H.spellTraps(s, p)) {
+        if (c.faceUp && c.id === 'dragon_capture_jar') {
+          H.destroy(s, c.uid);
+          destroyed = true;
+        }
+      }
+    }
+    if (destroyed) {
+      for (const p of [0, 1]) {
+        for (const c of H.monsters(s, p)) {
+          if (c.faceUp && H.def(c).type === 'Dragon') {
+            H.setPosition(s, c.uid, 'atk');
+          }
+        }
+      }
+    }
+  },
+}, 'FLIP: Destroy all face-up "Dragon Capture Jar"(s) on the field. If you destroy any, change all face-up Dragon-Type monsters on the field to Attack Position.');
 monster('exodia_the_forbidden_one', 'Exodia the Forbidden One', 3, 1000, 1000, 'Spellcaster', 'DARK');
 CARDS.exodia_the_forbidden_one.text = 'If you have this card and "Right Leg", "Left Leg", "Right Arm" and "Left Arm of the Forbidden One" in your hand, you win the Duel.';
 
@@ -493,6 +609,38 @@ const META = {
  "exodia_the_forbidden_one": {
   "ygo": 33396948,
   "rarity": "Ultra Rare"
+ },
+ "block_attack": {
+  "ygo": 25880422,
+  "rarity": "Common"
+ },
+ "tremendous_fire": {
+  "ygo": 46918794,
+  "rarity": "Common"
+ },
+ "soul_release": {
+  "ygo": 5758500,
+  "rarity": "Common"
+ },
+ "tribute_to_the_doomed": {
+  "ygo": 79759861,
+  "rarity": "Super Rare"
+ },
+ "the_cheerful_coffin": {
+  "ygo": 41142615,
+  "rarity": "Common"
+ },
+ "share_the_pain": {
+  "ygo": 56830749,
+  "rarity": "Common"
+ },
+ "princess_of_tsurugi": {
+  "ygo": 51371017,
+  "rarity": "Rare"
+ },
+ "dragon_piper": {
+  "ygo": 55763552,
+  "rarity": "Common"
  }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
