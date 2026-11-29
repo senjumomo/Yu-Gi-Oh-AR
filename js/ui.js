@@ -323,9 +323,16 @@ export function drawBanner(ctx, w, h, st) {
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.letterSpacing = "2.5px";
   fit(ctx, st.text, w - 30, 25, 10, "800");
+  const y = st.sub ? h / 2 - 9 : h / 2;
+  if (st.sub) {                                                      // a thin line of light either side of a two-line turn banner
+    const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, st.color); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.globalAlpha = 0.7; ctx.fillRect(w * 0.12, h / 2 + 9, w * 0.76, 1.2); ctx.globalAlpha = 1;
+  }
   ctx.shadowColor = st.color; ctx.shadowBlur = 14;
-  ctx.fillStyle = st.color; ctx.fillText(st.text, w / 2, h / 2);
-  ctx.shadowBlur = 4; ctx.fillStyle = "#fff"; ctx.globalAlpha = 0.9; ctx.fillText(st.text, w / 2, h / 2);
+  ctx.fillStyle = st.color; ctx.fillText(st.text, w / 2, y);
+  ctx.shadowBlur = 4; ctx.fillStyle = "#fff"; ctx.globalAlpha = 0.9; ctx.fillText(st.text, w / 2, y);
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  if (st.sub) { ctx.letterSpacing = "1.5px"; ctx.font = `700 11px ${FONT}`; ctx.fillStyle = THEME.dim; ctx.fillText(st.sub, w / 2, h / 2 + 20); }
   ctx.letterSpacing = "0px";
 }
 

@@ -427,7 +427,7 @@ export function createDuelScene(env) {
   resetMatchStats();
   let bannerT = 0;
   function showResult(st) { resultPanel.userData.redraw(st); resultPanel.visible = true; resultPanel.scale.setScalar(0.4); resultT = 0; }
-  function showBanner(text, color, dur = 1.1) { banner.userData.redraw({ text, color }); banner.visible = true; bannerT = dur; banner.material.opacity = 0; }
+  function showBanner(text, color, dur = 1.1, sub = null) { banner.userData.redraw({ text, color, sub }); banner.visible = true; bannerT = dur; banner.material.opacity = 0; }
   let promptKey = "";
   function setPrompt(main, sub = "") {
     const k = main + "|" + sub;
@@ -641,6 +641,7 @@ export function createDuelScene(env) {
       if (dc) holdShowcase(dc, lastShow.p, lastShow.verb);
     } }),
     poke: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Finger tap: On", icon: "hand", tone: "glass" }, onPress: () => { env.togglePoke(); env.sound.ui("click"); } }),
+    music: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Music: Off", icon: "sound", tone: "glass" }, onPress: () => { const on = env.toggleMusic(); if (on) env.sound.startMusic(); else env.sound.stopMusic(); env.sound.ui("click"); } }),
     speed: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Speed ×1", icon: "skip", tone: "glass" }, onPress: () => { fast = !fast; env.sound.ui("click"); } }),
     exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
       if (env.now() < exitArmed) { exitArmed = 0; menuOpen = false; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
@@ -809,12 +810,19 @@ export function createDuelScene(env) {
       case "turn":
         if (ev.p === 1) recentAI = [];
         setStatus();
-        showBanner(ev.p === 0 ? "YOUR TURN" : "OPPONENT'S TURN", ev.p === 0 ? UI.THEME.gold : UI.THEME.pink, 1.1);
-        sfx("twinkle", 0.35, ev.p === 0 ? 1.2 : 0.9);
+        showBanner(ev.p === 0 ? "YOUR TURN" : "OPPONENT'S TURN", ev.p === 0 ? UI.THEME.gold : UI.THEME.pink, 1.1, `TURN ${ev.turn}`);
+        turnOwner = ev.p; shockRing(new THREE.Vector3(0, 0.01, 0), ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.9, 1.0); kit.wash(ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.1, 2.2);
+        env.sound.synth(ev.p === 0 ? "turn" : "turnFoe", 0.8);
         await sleep(0.85); break;
       case "phase":
         if (s) { status.userData.redraw({ phase: ev.phase, turn: s.turn, mine: ev.p === 0 }); }
-        if (ev.phase === "battle") { showBanner("BATTLE PHASE", UI.THEME.red, 0.9); await sleep(0.55); } else await sleep(0.04);
+        if (ev.phase === "battle") {
+          showBanner("BATTLE PHASE", UI.THEME.red, 0.9); env.sound.synth("battle", 0.8);
+          kit.ribbon(new THREE.Vector3(-0.32, 0.03, 0.14), new THREE.Vector3(0.32, 0.03, -0.14), { color: 0xff6070, width: 0.03, dur: 0.7, grow: 0.25, pulse: false });
+          kit.ribbon(new THREE.Vector3(0.32, 0.03, 0.14), new THREE.Vector3(-0.32, 0.03, -0.14), { color: 0xff6070, width: 0.03, dur: 0.7, grow: 0.25, pulse: false });
+          kit.wash(0xff4050, 0.12, 2.4); await sleep(0.55);
+        } else if (ev.p === 0 && (ev.phase === "main2" || ev.phase === "end")) { showBanner(ev.phase === "main2" ? "MAIN PHASE 2" : "END PHASE", ev.phase === "main2" ? UI.THEME.blue : UI.THEME.dim, 0.6); await sleep(0.3); }
+        else await sleep(0.04);
         break;
       case "draw": {
         vMove(ev.uid, "hand", -1, { faceUp: false }); retarget(); dcs.get(ev.uid).boost = 0.07;
@@ -825,7 +833,7 @@ export function createDuelScene(env) {
         for (const t of ev.tributes || []) { /* tributes already left via toGy */ }
         vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos, ctrl: ev.p }); retarget();
         lastSummonUid = ev.uid; if (ev.p === 0) ms.summons++; { const d0 = dcs.get(ev.uid); d0.cur.scale *= 1.3; d0.boost = 0.09; }
-        sfx("flip", 0.6, 0.8); env.sound.ui("place");
+        sfx("flip", 0.6, 0.8); env.sound.ui("place"); env.sound.synth(dcs.get(ev.uid).def.atk >= 2000 ? "summon" : "thud", dcs.get(ev.uid).def.atk >= 2000 ? 0.8 : 0.35);
         say(`${ev.p === 0 ? "You summon" : "Opponent summons"} ${dcs.get(ev.uid).def.name}`, ev.p);
         await sleep(0.28);
         const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
@@ -937,7 +945,7 @@ export function createDuelScene(env) {
           flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); shockRing(at, 0xff6030, 0.26, 0.5);
           burst(at, { count: 18, color: attrColor(dc.def), speed: 0.5, size: 0.006, life: 0.7 }); sfx("rip", 0.5, 1.2);
           if (dc.v.faceUp === false) { dc.v.faceUp = true; retarget(); await sleep(0.2); }
-          if ((dc.v.loc === "mz" || dc.v.loc === "sz") && kit.shatter(dc)) dc.hideT = 0.45;
+          if ((dc.v.loc === "mz" || dc.v.loc === "sz") && kit.shatter(dc)) { dc.hideT = 0.45; env.sound.synth("shatter", 0.9); }
           await sleep(0.2);
         }
         vMove(ev.uid, "gy"); retarget();
@@ -1191,6 +1199,7 @@ export function createDuelScene(env) {
   }
 
   // what a card should glow like right now
+  let turnOwner = 0;
   let equipped = new Set();
   function glowFor(dc) {
     const g = glowBase(dc);
@@ -1357,11 +1366,11 @@ export function createDuelScene(env) {
       rows: [["Turns", s.turn], ["Your Life Points", Math.max(0, s.players[0].lp)], ["Damage dealt", ms.dealt], ["Damage taken", ms.taken], ["Biggest hit", ms.biggest], ["Monsters you destroyed", ms.destroyedFoe], ["Monsters you lost", ms.destroyedMine], ["Monsters you summoned", ms.summons]] });
     const mid = new THREE.Vector3(0, 0.02, 0);
     if (mine) {
-      burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win");
+      burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win"); env.sound.synth("sting_win");
       for (let i = 0; i < 5; i++) { beam(zonePos(0, "mz", i), 0xffd970, 0.07, 0.5, 1.8); shockRing(zonePos(0, "mz", i), 0xffe6a0, 0.3, 1.2); }
       shockRing(mid, 0xffd970, 0.8, 1.6); flash(new THREE.Vector3(0, 0.1, 0), 0xffe6a0, 0.7, 1.4);
     } else {
-      sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose");
+      sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose"); if (!draw) env.sound.synth("sting_lose");
       if (!draw) { shockRing(mid, 0xff4050, 0.8, 1.6); flash(new THREE.Vector3(0, 0.08, 0), 0xff3040, 0.7, 1.6); for (let i = 0; i < 5; i++) shockRing(zonePos(1, "mz", i), 0xff5060, 0.24, 1.1); }
     }
     const left = `Turn ${s.turn} · ${s.players[0].lp} LP left · opponent ${s.players[1].lp} LP`;
@@ -1423,6 +1432,7 @@ export function createDuelScene(env) {
     lp[0].name = "You"; lp[1].name = "Opponent";
     redrawLP(0); redrawLP(1);
     root.visible = true; self.active = true; self.over = false;
+    if (env.music()) env.sound.startMusic();
     placeInFront();
     inspUid = null;
     inspCard.visible = false; inspBack.visible = true; inspBack.material.map = backMat.map;
@@ -1447,7 +1457,7 @@ export function createDuelScene(env) {
     kit.clear(); holding = false; skipHold = false; lastShow = null; lastSource = "";
     s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.popup = null; cardPop.visible = false; cardPop.scale.setScalar(0.01); ui.moveMat = false; matHit.visible = false; inspUid = null;
     banner.visible = false; showGroup.visible = false; resultPanel.visible = false;
-    if (!keepActive) { self.active = false; root.visible = false; }
+    if (!keepActive) { self.active = false; root.visible = false; env.sound.stopMusic(); }
   };
 
   // --- every frame ------------------------------------------------------------------------------------------------------------------
@@ -1478,12 +1488,15 @@ export function createDuelScene(env) {
       centerMenu.group.lookAt(head);
       centerTitle.position.set(0, centerCount * centerMenu.step + 0.02, 0);
     }
-    const core = ["menu", "speed", "last"];
-    for (const [k, b] of Object.entries(sysBtns)) b.show(menuOpen || core.includes(k));
+    const order = ["menu", "speed", "last", "poke", "music", "sound", "move", "exit"], core = ["menu", "speed", "last"];
+    let slot = 0;
+    for (const k of order) { const b = sysBtns[k], on = menuOpen || core.includes(k); b.show(on); if (on) b.group.position.y = slot++ * 0.046; }
     const mt = menuOpen ? "Close menu" : "Menu";
     if (sysBtns.menu.st.text !== mt) sysBtns.menu.set({ text: mt, tone: menuOpen ? "primary" : "glass" });
     const armed = env.now() < exitArmed;
     if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
+    const muTxt = env.music() ? "Music: On" : "Music: Off";
+    if (sysBtns.music.st.text !== muTxt) sysBtns.music.set({ text: muTxt, tone: env.music() ? "primary" : "glass" });
     const spTxt = fast ? "Speed ×2" : "Speed ×1";
     if (sysBtns.speed.st.text !== spTxt) sysBtns.speed.set({ text: spTxt, tone: fast ? "primary" : "glass" });
     const pk = env.poke(), pkTxt = pk ? "Finger tap: On" : "Finger tap: Off";
@@ -1583,7 +1596,10 @@ export function createDuelScene(env) {
     updateFx(dt); kit.update(dt);
     updateAmbient(dt, time); updateHit(dt);
   };
+  const rimTop = rim.material[2], GOLD = new THREE.Color(0xa57a26), ROSE = new THREE.Color(0xa0406e), RING_GOLD = new THREE.Color(0xffffff), RING_ROSE = new THREE.Color(0xffa0d8);
   function updateAmbient(dt, time) {
+    rimTop.color.lerp(turnOwner === 0 ? GOLD : ROSE, 1 - Math.exp(-dt * 2.5));          // the rim and the rune ring take the colour of whoever's turn it is
+    ring.material.color.lerp(turnOwner === 0 ? RING_GOLD : RING_ROSE, 1 - Math.exp(-dt * 2.5));
     ring.rotation.z += dt * 0.05;
     ring.material.opacity = (env.isXR() ? 0.22 : 0.4) * (0.8 + 0.2 * Math.sin(time * 0.8));
     for (let i = 0; i < EMBERS; i++) {

@@ -9,16 +9,17 @@ const COLORS = { LIGHT: 0xfff0b0, DARK: 0xb070ff, FIRE: 0xff7a3a, WATER: 0x4aa8f
 /** `c` is the scene's toolbox: kit (beams, bolts, vortex, dome, orb, shatter, wash), the small effects (flash, burst, ring, slash), positions and timing. */
 export function createCardFx(c) {
   const { kit, flash, burst, ring, slash, sleep, sfx, env } = c;
+  const snd = (k, v = 1) => env.sound.synth(k, v);
   const hit = (p, color, big = false) => { flash(p, color, big ? 0.3 : 0.2, 0.5); ring(p, color, big ? 0.3 : 0.2, 0.5); burst(p, { count: big ? 36 : 22, color, speed: 0.3 }); };
 
   const SPELLS = {
     async raigeki(dc) {
-      kit.wash(0xcfe6ff, 0.75, 3.2); sfx("rip", 0.7, 1.6); env.pulse(0.7, 90);
+      kit.wash(0xcfe6ff, 0.75, 3.2); snd("zap"); setTimeout(() => snd("boom", 0.6), 160); env.pulse(0.7, 90);
       for (const m of c.field(1 - dc.v.ctrl, "mz")) { const t = c.cardPos(m); kit.bolt(V(t.x + (Math.random() - 0.5) * 0.06, 0.55, t.z), t, { color: 0xdff0ff, spread: 0.12, dur: 0.45 }); hit(t, 0xcfe6ff); }
       await sleep(0.7);
     },
     async dark_hole(dc) {
-      kit.vortex(V(0, 0, 0), { size: 0.75, dur: 1.4, spin: 5 }); kit.wash(0x5a2cff, 0.25, 1.6); sfx("shimmer", 0.6, 0.5);
+      kit.vortex(V(0, 0, 0), { size: 0.75, dur: 1.4, spin: 5 }); kit.wash(0x5a2cff, 0.25, 1.6); snd("vortex");
       let i = 0;
       for (const p of [0, 1]) for (const m of c.field(p, "mz")) { const t = c.cardPos(m); setTimeout(() => kit.orb(t, V(0, 0.02, 0), { color: 0xb070ff, size: 0.06, dur: 0.55 }), i++ * 60); }
       await sleep(1.1);
@@ -53,13 +54,13 @@ export function createCardFx(c) {
       const att = c.lastAttacker && c.lastAttacker();
       if (!att) return;
       const t = c.cardPos(att);
-      kit.wash(0xffa060, 0.45, 3); sfx("rip", 0.7, 0.8); hit(t, 0xff9050, true); ring(t, 0xffffff, 0.4, 0.5);
+      kit.wash(0xffa060, 0.45, 3); snd("boom"); hit(t, 0xff9050, true); ring(t, 0xffffff, 0.4, 0.5);
       for (let i = 0; i < 5; i++) kit.bolt(up(t, 0.02), V(t.x + (Math.random() - 0.5) * 0.3, 0.1, t.z + (Math.random() - 0.5) * 0.2), { color: 0xffb070, dur: 0.3, spread: 0.2, glow: false });
       await sleep(0.6);
     },
     async trap_hole(dc) {
       const t = c.lastSummoned && c.lastSummoned();
-      if (t) { const p = c.cardPos(t); kit.vortex(p, { size: 0.24, dur: 1.0, spin: 6 }); sfx("shimmer", 0.5, 0.6); }
+      if (t) { const p = c.cardPos(t); kit.vortex(p, { size: 0.24, dur: 1.0, spin: 6 }); snd("vortex", 0.7); }
       await sleep(0.8);
     },
     async bottomless_trap_hole(dc) { return SPELLS.trap_hole(dc); },
@@ -83,7 +84,7 @@ export function createCardFx(c) {
     },
     async fissure(dc) {
       const z = (1 - dc.v.ctrl) === 0 ? 0.1 : -0.1;
-      kit.wash(0xffa060, 0.3, 2.4); env.pulse(0.6, 80); sfx("rip", 0.6, 0.6);
+      kit.wash(0xffa060, 0.3, 2.4); env.pulse(0.6, 80); snd("boom", 0.8);
       slash(V(-0.3, 0.02, z - 0.02), V(0.3, 0.02, z + 0.02), 0xff8040, 0.5); slash(V(-0.25, 0.02, z + 0.04), V(0.28, 0.02, z - 0.03), 0xffc080, 0.45);
       burst(V(0, 0.02, z), { count: 40, color: 0xffa060, speed: 0.3 }); await sleep(0.6);
     },
@@ -132,6 +133,7 @@ export function createCardFx(c) {
     const d = a.def, col = COLORS[d.attr] || 0xffa070, F = up(from, 0.04), T = up(t, 0.03);
     const style = ({ blue_eyes_white_dragon: "breath", blue_eyes_ultimate_dragon: "triple", red_eyes_black_dragon: "fire", dark_magician: "orb", summoned_skull: "bolt", exodia_the_forbidden_one: "orb" })[d.id]
       || ({ Dragon: "breath", Wyrm: "breath", Spellcaster: "orb", Thunder: "bolt", Fiend: "bolt", Zombie: "bolt", Machine: "laser", Aqua: "wave", Fish: "wave", "Sea Serpent": "wave", Pyro: "fire" })[d.type] || "slash";
+    snd(({ breath: "boom", triple: "boom", fire: "boom", orb: "zap", bolt: "zap", laser: "zap", wave: "slash", slash: "slash" })[style], 0.8);
     if (style === "breath") { kit.ribbon(F, T, { color: d.id === "blue_eyes_white_dragon" ? 0xcfe8ff : col, width: 0.07, dur: 0.5, grow: 0.14 }); kit.wash(d.id === "blue_eyes_white_dragon" ? 0x9fd0ff : col, 0.2, 3); }
     else if (style === "triple") { for (const o of [-0.05, 0, 0.05]) kit.ribbon(V(F.x + o, F.y, F.z), V(T.x + o * 0.5, T.y, T.z), { color: 0xcfe8ff, width: 0.05, dur: 0.5, grow: 0.12 }); kit.wash(0x9fd0ff, 0.3, 2.6); }
     else if (style === "fire") { kit.orb(F, T, { color: 0xff7a3a, size: 0.1, dur: 0.3 }); kit.ribbon(F, T, { color: 0xff9a50, width: 0.05, dur: 0.45, grow: 0.12 }); kit.wash(0xff7a3a, 0.2, 3); }

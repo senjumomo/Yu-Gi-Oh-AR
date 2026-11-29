@@ -218,12 +218,13 @@ fx.setLevel(FX_PINNED ?? 2);
 
 // --- Duel mode (js/duel_scene.js): a playmat on your table --------------------------------------------------
 function toggleSound() {
-  sound.muted = !sound.muted; prefs.set("muted", sound.muted ? "1" : "0"); $("mute").checked = sound.muted;
+  sound.muted = !sound.muted; prefs.set("muted", sound.muted ? "1" : "0"); $("mute").checked = sound.muted; sound.syncMusic();
   if (!sound.muted) sound.ui("click");
 }
 const duel = createDuelScene({
   scene, sound, pulse: (...a) => pulse(...a), loadImage: (u) => loadImage(u), getBackTexture: () => getBackTexture(),
   isXR: () => renderer.xr.isPresenting, now: () => elapsed, toggleSound, leave: () => leave(),
+  music: () => prefs.get("music", "0") === "1", toggleMusic: () => { const on = prefs.get("music", "0") !== "1"; prefs.set("music", on ? "1" : "0"); return on; },
   poke: () => pokeOn(), togglePoke: () => { try { localStorage.setItem("yugioh.poke", pokeOn() ? "0" : "1"); } catch (e) { /* private window */ } },
   get head() { return head; }, get headQuat() { return headQuat; }, get camera() { return camera; },
 });
@@ -1358,7 +1359,7 @@ async function init() {
   if (wanted === "duel") setActivity("duel");
   $("flat").addEventListener("click", startFlat);
   $("enterAR").addEventListener("click", startAR);
-  $("mute").addEventListener("change", (e) => { sound.muted = e.target.checked; prefs.set("muted", sound.muted ? "1" : "0"); });
+  $("mute").addEventListener("change", (e) => { sound.muted = e.target.checked; prefs.set("muted", sound.muted ? "1" : "0"); sound.syncMusic(); });
   $("status").textContent = "Loading the sets…";
   $("mute").checked = sound.muted;
   $("quality").value = prefs.get("quality", "sharp");
@@ -1377,7 +1378,7 @@ async function init() {
   $("status").textContent = `${state.sets.length} sets ready.`;
   fetch("https://open.er-api.com/v6/latest/USD").then((r) => r.json()).then((j) => { state.rate = j.rates?.ZAR || null; }).catch(() => {});
   window.__packvr = {                                   // for automated tests (tools/e2e*.mjs)
-    state, duel, startFlat, startAR, pointers, handPtrs, cards, shelf, dockBtn, pager, screenButtons, fx, interactives, world, camera,
+    state, duel, sound, startFlat, startAR, pointers, handPtrs, cards, shelf, dockBtn, pager, screenButtons, fx, interactives, world, camera,
     /** For each thing a pinch could grab: where [pos] (world) is in its own frame, and whether it's within reach. */
     reachOf(pos) {
       const p = new THREE.Vector3(...pos);
