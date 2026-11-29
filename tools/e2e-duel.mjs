@@ -353,7 +353,9 @@ const hid = await place(1, "battle_ox", "mz", { faceUp: false, pos: "def", setTu
 const swords = await place(0, "swords_of_revealing_light", "hand");
 await h.sleep(500);
 await clickCard(swords); await clickBtn("Activate");
-await h.sleep(2500);
+await h.wait(() => __packvr.duel.debug.holding, null, "the activation to be shown", 20000);
+await clickBtn("Continue");                                  // (the long text is held for several seconds)
+await h.wait((u) => __packvr.duel.debug.dcs.get(u).v.faceUp === true, hid, "their monster to turn over", 30000);
 ok(await h.hook((u) => __packvr.duel.debug.s.cards[u].faceUp === true && __packvr.duel.debug.dcs.get(u).v.faceUp === true, hid), "P. Swords of Revealing Light turns their Set monster face-up (in the engine and on the mat)");
 await scenario("45");
 for (const y of [8124921, 44519536, 70903634, 7902349]) await place(0, "y" + y, "hand");
