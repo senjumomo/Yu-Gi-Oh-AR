@@ -408,7 +408,7 @@ export function createDuelScene(env) {
 
   // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
   const sys = new THREE.Group();
-  sys.position.set(-0.46, 0.03, 0.27); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
+  sys.position.set(-0.46, 0.03, 0.35); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
   root.add(sys);
   let exitArmed = 0;
   const sysBtns = {
