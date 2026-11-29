@@ -368,6 +368,24 @@ await h.sleep(800);
 ok(await h.hook(() => __packvr.duel.debug.show.visible), "P. and the card is shown");
 await h.shot("6p-exodia");
 
+// Q. Gemini's new actions have buttons: Special Summon from the hand, Contact Fusion (Extra Deck), Graveyard activation
+await scenario("46");
+const bewdH = await place(0, "blue_eyes_white_dragon", "hand");
+const altH = await place(0, "blue_eyes_alternative_white_dragon", "hand");
+await h.sleep(500);
+await clickCard(altH); await clickBtn("Special Summon");
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", altH, "the Special Summon", 20000);
+ok(await locOf(altH) === "mz", "Q. 'Special Summon' puts the card from your hand onto the field");
+await scenario("47");
+const m1 = await place(0, "blue_eyes_white_dragon", "mz", { faceUp: true, summonTurn: 0 });
+const m2 = await place(0, "blue_eyes_white_dragon", "mz", { faceUp: true, summonTurn: 0 });
+const twinX = await place(0, "blue_eyes_twin_burst_dragon", "extra");
+await h.sleep(500);
+await clickBtn("Fusion: Blue-Eyes Twin Burst Dragon");
+for (const u of [m1, m2]) { await h.wait(() => __packvr.duel.debug.ui.mode?.kind === "tribute", null, "the material picker", 20000); await clickCard(u); await h.sleep(200); }
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", twinX, "the Contact Fusion", 30000);
+ok(await locOf(twinX) === "mz" && await locOf(m1) === "gy", "Q. Contact Fusion is offered in the middle, asks for the materials, and summons the Fusion Monster");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

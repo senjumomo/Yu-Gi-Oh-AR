@@ -571,7 +571,7 @@ export function createDuelScene(env) {
     return { group, btns: list, step };
   }
   const cardMenu = makeMenu(6, 0.13, 0.036, 0.041);       // opens on the card you tapped
-  const centerMenu = makeMenu(6, 0.22, 0.046, 0.052);    // decisions: respond or pass, continue, rematch
+  const centerMenu = makeMenu(9, 0.22, 0.046, 0.052);    // decisions: respond or pass, continue, rematch
   const centerTitle = UI.makePanel(0.36, 0.056, UI.drawHint, { order: 54 });
   centerTitle.visible = false; centerMenu.group.add(centerTitle);
   let centerCount = 0;
@@ -1003,6 +1003,9 @@ export function createDuelScene(env) {
       if (group("flipSummon").length) c({ text: "Flip Summon", tone: "primary", run: () => submit(group("flipSummon")[0]) });
       if (group("changePos").length) { const pos = dcs.get(uid).v.pos; c({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
       if (group("synchro").length) c({ text: "Synchro Summon", tone: "primary", run: () => pickVariant(uid, group("synchro")) });
+      if (group("specialFromHand").length) c({ text: "Special Summon", tone: "primary", run: () => pickVariant(uid, group("specialFromHand")) });
+      if (group("contactFusion").length) c({ text: "Fusion Summon", tone: "primary", run: () => pickVariant(uid, group("contactFusion")) });
+      if (group("activateGy").length) c({ text: "Activate", tone: "primary", run: () => pickVariant(uid, group("activateGy")) });
       const atks = group("attack");
       if (atks.length) c({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
       items.push(closeIt);
@@ -1023,6 +1026,14 @@ export function createDuelScene(env) {
         if (seen.has(a.uid)) continue;
         seen.add(a.uid);
         items.push({ where: "center", text: `Synchro: ${dcs.get(a.uid).def.name}`, tone: "primary", run: () => pickVariant(a.uid, L.filter((x) => x.type === "synchro" && x.uid === a.uid)) });
+      }
+    }
+    if (!s.prio && !m) {                                                         // Extra Deck and Graveyard cards can't be tapped on the mat: list them in the middle
+      const seen = new Set();
+      for (const a of L) {
+        if ((a.type !== "contactFusion" && a.type !== "activateGy") || seen.has(a.type + a.uid)) continue;
+        seen.add(a.type + a.uid);
+        items.push({ where: "center", text: `${a.type === "contactFusion" ? "Fusion" : "Graveyard"}: ${dcs.get(a.uid).def.name}`, tone: "primary", run: () => pickVariant(a.uid, L.filter((x) => x.type === a.type && x.uid === a.uid)) });
       }
     }
     for (const a of L) {
