@@ -131,8 +131,8 @@ const clickCard = async (uid) => click(await where.card(uid), "card " + uid);
 const clickBtn = async (t) => { await waitBtn(t); await click(await where.button(t), "button " + t); };
 const place = (p, id, loc, o) => h.hook(([p, id, loc, o]) => __packvr.duel.debug.place(p, id, loc, o), [p, id, loc, o || {}]);
 const locOf = (uid) => h.hook((u) => __packvr.duel.debug.s.cards[u].loc, uid);
-async function scenario(seed, first = "0") {
-  await startDuel({ seed, first });
+async function scenario(seed, first = "0", extra = {}) {
+  await startDuel({ seed, first, ...extra });
   await waitAsk("your first turn");
   await h.sleep(300);
   await h.hook(() => { const d = __packvr.duel.debug; d.clearHand(0); d.clearHand(1); });
@@ -302,7 +302,7 @@ ok(await h.hook((u) => __packvr.duel.debug.ui.popup === u, foeL) && !(await wher
 await clickBtn("Close"); await h.sleep(300);
 
 // M. An activation is shown big with its text, held long enough to read, with Continue to move on and "Last move" to see it again
-await scenario("38");
+await scenario("38", "0", { duelspeed: "1" });         // (normal speed: at x8 the hold is over before a slow test browser can press Continue)
 const pot = await place(0, "pot_of_greed", "hand");
 await h.sleep(500);
 await clickCard(pot); await clickBtn("Activate");
