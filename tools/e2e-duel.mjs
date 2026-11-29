@@ -9,7 +9,7 @@ import { launch } from "./harness.mjs";
 
 const out = process.argv[2] || path.join(process.env.TMPDIR || "/tmp", "duel-e2e");
 fs.mkdirSync(out, { recursive: true });
-const TURNS = Number(process.env.TURNS) || 6;
+const TURNS = process.env.TURNS != null ? Number(process.env.TURNS) : 6;
 const h = await launch(out, { width: 1280, height: 800 });
 let failures = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) failures++; };
@@ -139,6 +139,7 @@ ok((await locOf(skull)) === "mz" && (await locOf(fang)) === "gy" && (await locOf
 // B. Monster Reborn: choose a target out of the opponent's Graveyard viewer
 await scenario("22");
 const bewd = await place(1, "blue_eyes_white_dragon", "gy");
+await place(0, "silver_fang", "gy");                       // (a second choice: with only one target the game picks it for you)
 const mr = await place(0, "monster_reborn", "hand");
 await h.sleep(500);
 await clickCard(mr); await clickBtn("Activate");
