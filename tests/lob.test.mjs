@@ -216,13 +216,13 @@ test('every scripted card is the real card: its id exists in the full card list 
   }
 });
 
-test('Legend of Blue Eyes: everything but the Fusion cards is playable', () => {
+test('Legend of Blue Eyes: 100% of the set is now playable including Fusion cards', () => {
   const all = new Map(JSON.parse(fs.readFileSync(new URL('../data/allcards.json', import.meta.url))).map(([id, name, code]) => [id, { name, code }]));
   const set = JSON.parse(fs.readFileSync(new URL('../data/sets.json', import.meta.url))).LOB.ids;
   assert.equal(set.length, 126);
   const playable = new Set(Object.values(CARDS).map((c) => c.ygo));
   const missing = set.filter((id) => !playable.has(id)).map((id) => all.get(id));
-  assert.ok(missing.every((m) => m.code === 'f' || m.name === 'Polymerization'), 'only Fusion cards are missing: ' + missing.map((m) => m.name));
+  assert.equal(missing.length, 0, 'Legend of Blue Eyes is 100% playable: ' + missing.map((m) => m.name));
 });
 
 import * as DL from '../js/decklib.js';

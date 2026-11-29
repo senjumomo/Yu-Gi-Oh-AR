@@ -71,7 +71,7 @@ function detach(s, c) {
   }
   const own = s.players[c.owner];
   const ctl = s.players[c.ctrl];
-  if (c.loc === 'deck' || c.loc === 'hand' || c.loc === 'gy' || c.loc === 'banish') {
+  if (c.loc === 'deck' || c.loc === 'hand' || c.loc === 'gy' || c.loc === 'banish' || c.loc === 'extra') {
     const i = own[c.loc].indexOf(c.uid);
     if (i >= 0) own[c.loc].splice(i, 1);
   } else if (c.loc === 'mz') ctl.mz[c.zone] = null;
@@ -105,14 +105,21 @@ function sendToGy(s, uid, reason) {
   if (from === 'mz' && e && e.trigger === 'sentToGy') s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner });
 }
 export function discard(s, uid) { sendToGy(s, uid, 'discard'); }
-/** A monster goes back to its owner's hand. */
+/** A monster goes back to its owner's hand (or Extra Deck for Fusion Monsters). */
 export function toHand(s, uid) {
   const c = s.cards[uid];
   if (!c || c.loc !== 'mz') return false;
   const from = c.loc, ctrl = c.ctrl;
-  detach(s, c); attach(s, c, 'hand');
-  c.faceUp = false; c.pos = 'atk';
-  emit(s, { t: 'toHand', uid, owner: c.owner, from, ctrl });
+  detach(s, c);
+  if (def(c).sub === 'fusion') {
+    attach(s, c, 'extra');
+    c.faceUp = false; c.pos = 'atk';
+    emit(s, { t: 'toExtra', uid, owner: c.owner, from, ctrl });
+  } else {
+    attach(s, c, 'hand');
+    c.faceUp = false; c.pos = 'atk';
+    emit(s, { t: 'toHand', uid, owner: c.owner, from, ctrl });
+  }
   return true;
 }
 export function banish(s, uid) {
@@ -223,6 +230,89 @@ export function specialSummon(s, uid, p, pos = 'atk') {
   emit(s, { t: 'summon', kind: 'special', uid, p, zone: z, pos, from });
   return true;
 }
+export function matMatches(cardDef, matName) {
+  if (!cardDef || !matName) return false;
+  return cardDef.name.toLowerCase() === String(matName).toLowerCase() || cardDef.id === matName || (cardDef.ygo && cardDef.ygo === matName);
+}
+
+export function availableMaterials(s, p) {
+  const inHand = s.players[p].hand.filter((u) => def(s.cards[u])?.kind === 'monster');
+  const onField = s.players[p].mz.filter((u) => u != null);
+  return [...inHand, ...onField];
+}
+
+export function findMaterialCombo(cards, mats, poolUids, hasFreeMZ) {
+  if (!mats || mats.length !== 2) return null;
+  for (let i = 0; i < poolUids.length; i++) {
+    for (let j = 0; j < poolUids.length; j++) {
+      if (i === j) continue;
+      const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]];
+      const d1 = def(c1), d2 = def(c2);
+      const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
+      if (!match) continue;
+      if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+      return [poolUids[i], poolUids[j]];
+    }
+  }
+  return null;
+}
+
+export function getValidFirstMaterials(cards, mats, poolUids, hasFreeMZ) {
+  const valid = new Set();
+  for (let i = 0; i < poolUids.length; i++) {
+    for (let j = 0; j < poolUids.length; j++) {
+      if (i === j) continue;
+      const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]];
+      const d1 = def(c1), d2 = def(c2);
+      const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
+      if (!match) continue;
+      if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+      valid.add(poolUids[i]);
+      valid.add(poolUids[j]);
+    }
+  }
+  return [...valid];
+}
+
+export function getValidSecondMaterials(cards, mats, poolUids, hasFreeMZ, mat1Uid) {
+  const c1 = cards[mat1Uid], d1 = def(c1);
+  const valid = [];
+  for (const uid of poolUids) {
+    if (uid === mat1Uid) continue;
+    const c2 = cards[uid], d2 = def(c2);
+    const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
+    if (!match) continue;
+    if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+    valid.push(uid);
+  }
+  return valid;
+}
+
+export function canFusionSummon(H, s, p) {
+  const pool = availableMaterials(s, p);
+  const hasFree = freeMZ(s, p) > 0;
+  return s.players[p].extra.some((u) => {
+    const d = def(s.cards[u]);
+    return d && d.sub === 'fusion' && findMaterialCombo(s.cards, d.materials, pool, hasFree) != null;
+  });
+}
+
+export function fusionSummon(s, fusionUid, p, matUids, pos = 'atk') {
+  for (const u of matUids) sendToGy(s, u, 'fusion');
+  const c = s.cards[fusionUid];
+  const z = freeIdx(s.players[p].mz);
+  if (z < 0) return false;
+  detach(s, c);
+  attach(s, c, 'mz', z, p);
+  c.faceUp = true;
+  c.pos = pos;
+  c.summonTurn = s.turn;
+  c.attacked = false;
+  c.posChanged = false;
+  emit(s, { t: 'fusionSummon', uid: fusionUid, p, materials: [...matUids], pos, zone: z });
+  return true;
+}
+
 function setWinner(s, w, why) {
   if (s.winner == null) { s.winner = w; s.winReason = why; emit(s, { t: 'win', winner: w, reason: why }); }
 }
@@ -242,14 +332,14 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, matMatches, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
-export function createDuel({ decks, seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
+export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
   const s = {
     rs: seed | 0, uid: 0, turn: 0, turnPlayer: first, phase: null, waiting: null, winner: null, winReason: null,
     cards: {}, chain: [], prio: null, flow: null, discarding: false, events: [], first, choice: null, triggers: [], resolving: false, returns: [],
-    players: [0, 1].map(() => ({ lp, deck: [], hand: [], gy: [], banish: [], mz: Array(ZONES).fill(null), sz: Array(ZONES).fill(null), normalSummoned: false })),
+    players: [0, 1].map(() => ({ lp, deck: [], extra: [], hand: [], gy: [], banish: [], mz: Array(ZONES).fill(null), sz: Array(ZONES).fill(null), normalSummoned: false })),
   };
   for (const p of [0, 1]) {
     for (const id of decks[p]) {
@@ -259,6 +349,12 @@ export function createDuel({ decks, seed = 1, first = 0, handSize = 5, shuffleDe
       s.players[p].deck.push(uid);
     }
     if (shuffleDecks) shuffle(s, s.players[p].deck);
+    for (const id of (extraDecks[p] || [])) {
+      if (!CARDS[id]) throw new Error('unknown extra card ' + id);
+      const uid = ++s.uid;
+      s.cards[uid] = { uid, id, owner: p, ctrl: p, loc: 'extra', zone: -1, faceUp: false, pos: 'atk', setTurn: -1, summonTurn: -1, attacked: false, posChanged: false };
+      s.players[p].extra.push(uid);
+    }
   }
   for (const p of [0, 1]) draw(s, p, handSize);
   checkWin(s);

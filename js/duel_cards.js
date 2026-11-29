@@ -21,6 +21,9 @@ function spell(id, name, sub, text, effect) {
 function trap(id, name, text, effect) {
   CARDS[id] = { id, name, kind: 'trap', sub: 'normal', text, effect };
 }
+function fusionMonster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', materials = [], effect = null, text = '') {
+  CARDS[id] = { id, name, kind: 'monster', sub: 'fusion', level, atk, def, type, attr, materials, ...(effect ? { effect, text } : {}) };
+}
 
 // ---- Monsters (all vanilla: Normal Monsters only, no effects) -------------------------------------------------
 monster('celtic_guardian', 'Celtic Guardian', 4, 1400, 1200, 'Warrior', 'EARTH');
@@ -319,6 +322,82 @@ monster('dragon_piper', 'Dragon Piper', 3, 200, 1800, 'Pyro', 'FIRE', {
 }, 'FLIP: Destroy all face-up "Dragon Capture Jar"(s) on the field. If you destroy any, change all face-up Dragon-Type monsters on the field to Attack Position.');
 monster('exodia_the_forbidden_one', 'Exodia the Forbidden One', 3, 1000, 1000, 'Spellcaster', 'DARK');
 CARDS.exodia_the_forbidden_one.text = 'If you have this card and "Right Leg", "Left Leg", "Right Arm" and "Left Arm of the Forbidden One" in your hand, you win the Duel.';
+
+// ---- Fusion Spell & Monsters ----------------------------------------------------------------------------------
+spell('polymerization', 'Polymerization', 'normal',
+  'Send Fusion Material Monsters that are listed on a Fusion Monster Card from your hand or on your side of the field to the Graveyard, and Special Summon that Fusion Monster from your Extra Deck.', {
+    speed: 1,
+    canActivate: (H, s, ctrl) => H.canFusionSummon(H, s, ctrl),
+    resolve: (H, s, link) => {
+      const pool = H.availableMaterials(s, link.ctrl);
+      const hasFree = H.freeMZ(s, link.ctrl) > 0;
+      const opts = s.players[link.ctrl].extra.filter((u) => {
+        const d = H.def(s.cards[u]);
+        return d && d.sub === 'fusion' && H.findMaterialCombo(s.cards, d.materials, pool, hasFree) != null;
+      });
+      if (!opts.length) return;
+      H.ask(s, { player: link.ctrl, kind: 'extra', options: opts, count: 1, stage: 'pickFusion', link });
+    },
+    stages: {
+      pickFusion: (H, s, link, picked) => {
+        const fusionUid = picked[0];
+        link.fusionUid = fusionUid;
+        const fusionDef = H.def(s.cards[fusionUid]);
+        if (!fusionDef) return;
+        const mats = fusionDef.materials;
+        const pool = H.availableMaterials(s, link.ctrl);
+        const hasFree = H.freeMZ(s, link.ctrl) > 0;
+        const opts = H.getValidFirstMaterials(s.cards, mats, pool, hasFree);
+        if (!opts.length) return;
+        H.ask(s, { player: link.ctrl, kind: 'material', options: opts, count: 1, stage: 'pickMat1', link });
+      },
+      pickMat1: (H, s, link, picked) => {
+        const mat1Uid = picked[0];
+        link.mat1Uid = mat1Uid;
+        const fusionDef = H.def(s.cards[link.fusionUid]);
+        if (!fusionDef) return;
+        const mats = fusionDef.materials;
+        const pool = H.availableMaterials(s, link.ctrl);
+        const hasFree = H.freeMZ(s, link.ctrl) > 0;
+        const opts = H.getValidSecondMaterials(s.cards, mats, pool, hasFree, mat1Uid);
+        if (!opts.length) return;
+        H.ask(s, { player: link.ctrl, kind: 'material', options: opts, count: 1, stage: 'pickMat2', link });
+      },
+      pickMat2: (H, s, link, picked) => {
+        const mat2Uid = picked[0];
+        H.fusionSummon(s, link.fusionUid, link.ctrl, [link.mat1Uid, mat2Uid]);
+      },
+    },
+  });
+
+// LOB Fusion Monsters (10)
+fusionMonster('fusionist', 'Fusionist', 3, 900, 700, 'Beast', 'EARTH', ['Petit Angel', 'Mystical Sheep #2']);
+fusionMonster('metal_dragon', 'Metal Dragon', 6, 1850, 1700, 'Machine', 'WIND', ['Steel Ogre Grotto #1', 'Lesser Dragon']);
+fusionMonster('darkfire_dragon', 'Darkfire Dragon', 4, 1500, 1250, 'Dragon', 'DARK', ['Firegrass', 'Petit Dragon']);
+fusionMonster('charubin_the_fire_knight', 'Charubin the Fire Knight', 3, 1100, 800, 'Pyro', 'FIRE', ['Monster Egg', 'Hinotama Soul']);
+fusionMonster('flame_swordsman', 'Flame Swordsman', 5, 1800, 1600, 'Warrior', 'FIRE', ['Flame Manipulator', 'Masaki the Legendary Swordsman']);
+fusionMonster('karbonala_warrior', 'Karbonala Warrior', 4, 1500, 1200, 'Warrior', 'EARTH', ['M-Warrior #1', 'M-Warrior #2']);
+fusionMonster('flame_ghost', 'Flame Ghost', 3, 1000, 800, 'Zombie', 'DARK', ['Skull Servant', 'Dissolverock']);
+fusionMonster('gaia_the_dragon_champion', 'Gaia the Dragon Champion', 7, 2600, 2100, 'Dragon', 'WIND', ['Gaia The Fierce Knight', 'Curse of Dragon']);
+fusionMonster('dragoness_the_wicked_knight', 'Dragoness the Wicked Knight', 3, 1200, 900, 'Warrior', 'WIND', ['Armaill', 'One-Eyed Shield Dragon']);
+fusionMonster('flower_wolf', 'Flower Wolf', 5, 1800, 1400, 'Beast', 'EARTH', ['Silver Fang', 'Darkworld Thorns']);
+
+// MRD Fusion Monsters (15)
+fusionMonster('skull_knight', 'Skull Knight', 7, 2650, 2250, 'Spellcaster', 'DARK', ['Tainted Wisdom', 'Ancient Brain']);
+fusionMonster('kaminari_attack', 'Kaminari Attack', 5, 1900, 1400, 'Thunder', 'WIND', ['Ocubeam', 'Mega Thunderball']);
+fusionMonster('black_skull_dragon', 'Black Skull Dragon', 9, 3200, 2500, 'Dragon', 'DARK', ['Summoned Skull', 'Red-Eyes Black Dragon']);
+fusionMonster('empress_judge', 'Empress Judge', 6, 2100, 1700, 'Warrior', 'EARTH', ["Queen's Double", 'Hibikime']);
+fusionMonster('roaring_ocean_snake', 'Roaring Ocean Snake', 6, 2100, 1800, 'Aqua', 'WATER', ['Mystic Lamp', 'Hyosube']);
+fusionMonster('bickuribox', 'Bickuribox', 7, 2300, 2000, 'Fiend', 'DARK', ['Crass Clown', 'Dream Clown']);
+fusionMonster('deepsea_shark', 'Deepsea Shark', 5, 1900, 1600, 'Fish', 'WATER', ['Bottom Dweller', 'Tongyo']);
+fusionMonster('thousand_dragon', 'Thousand Dragon', 7, 2400, 2000, 'Dragon', 'WIND', ['Time Wizard', 'Baby Dragon']);
+fusionMonster('giltia_the_d_knight', 'Giltia the D. Knight', 5, 1850, 1500, 'Warrior', 'LIGHT', ['Guardian of the Labyrinth', 'Protector of the Throne']);
+fusionMonster('twin_headed_thunder_dragon', 'Twin-Headed Thunder Dragon', 7, 2800, 2100, 'Thunder', 'LIGHT', ['Thunder Dragon', 'Thunder Dragon']);
+fusionMonster('musician_king', 'Musician King', 5, 1750, 1500, 'Spellcaster', 'LIGHT', ['Witch of the Black Forest', 'Lady of Faith']);
+fusionMonster('punished_eagle', 'Punished Eagle', 6, 2100, 1800, 'Winged Beast', 'WIND', ['Blue-Winged Crown', 'Niwatori']);
+fusionMonster('cyber_saurus', 'Cyber Saurus', 5, 1800, 1400, 'Machine', 'EARTH', ['Blast Juggler', 'Two-Headed King Rex']);
+fusionMonster('rabid_horseman', 'Rabid Horseman', 6, 2000, 1700, 'Beast-Warrior', 'EARTH', ['Battle Ox', 'Mystic Horseman']);
+fusionMonster('labyrinth_tank', 'Labyrinth Tank', 7, 2400, 2400, 'Machine', 'DARK', ['Giga-Tech Wolf', 'Cannon Soldier']);
 
 // ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
 function deck(spec) {
@@ -641,6 +720,110 @@ const META = {
  "dragon_piper": {
   "ygo": 55763552,
   "rarity": "Common"
+ },
+ "polymerization": {
+  "ygo": 24094653,
+  "rarity": "Super Rare"
+ },
+ "fusionist": {
+  "ygo": 1641882,
+  "rarity": "Rare"
+ },
+ "metal_dragon": {
+  "ygo": 9293977,
+  "rarity": "Rare"
+ },
+ "darkfire_dragon": {
+  "ygo": 17881964,
+  "rarity": "Rare"
+ },
+ "charubin_the_fire_knight": {
+  "ygo": 37421579,
+  "rarity": "Common"
+ },
+ "flame_swordsman": {
+  "ygo": 45231177,
+  "rarity": "Super Rare"
+ },
+ "karbonala_warrior": {
+  "ygo": 54541900,
+  "rarity": "Rare"
+ },
+ "flame_ghost": {
+  "ygo": 58528964,
+  "rarity": "Common"
+ },
+ "gaia_the_dragon_champion": {
+  "ygo": 66889139,
+  "rarity": "Secret Rare"
+ },
+ "dragoness_the_wicked_knight": {
+  "ygo": 70681994,
+  "rarity": "Rare"
+ },
+ "flower_wolf": {
+  "ygo": 95952802,
+  "rarity": "Rare"
+ },
+ "skull_knight": {
+  "ygo": 2504891,
+  "rarity": "Super Rare"
+ },
+ "kaminari_attack": {
+  "ygo": 9653271,
+  "rarity": "Rare"
+ },
+ "black_skull_dragon": {
+  "ygo": 11901678,
+  "rarity": "Ultra Rare"
+ },
+ "empress_judge": {
+  "ygo": 15237615,
+  "rarity": "Rare"
+ },
+ "roaring_ocean_snake": {
+  "ygo": 19066538,
+  "rarity": "Rare"
+ },
+ "bickuribox": {
+  "ygo": 25655502,
+  "rarity": "Rare"
+ },
+ "deepsea_shark": {
+  "ygo": 28593363,
+  "rarity": "Rare"
+ },
+ "thousand_dragon": {
+  "ygo": 41462083,
+  "rarity": "Secret Rare"
+ },
+ "giltia_the_d_knight": {
+  "ygo": 51828629,
+  "rarity": "Rare"
+ },
+ "twin_headed_thunder_dragon": {
+  "ygo": 54752875,
+  "rarity": "Super Rare"
+ },
+ "musician_king": {
+  "ygo": 56907389,
+  "rarity": "Rare"
+ },
+ "punished_eagle": {
+  "ygo": 74703140,
+  "rarity": "Rare"
+ },
+ "cyber_saurus": {
+  "ygo": 89112729,
+  "rarity": "Rare"
+ },
+ "rabid_horseman": {
+  "ygo": 94905343,
+  "rarity": "Rare"
+ },
+ "labyrinth_tank": {
+  "ygo": 99551425,
+  "rarity": "Rare"
  }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

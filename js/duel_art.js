@@ -46,6 +46,11 @@ const ICON = {
     x.beginPath(); x.moveTo(-s * 0.26, s * 0.36); x.lineTo(-s * 0.26, -s * 0.12); x.arc(0, -s * 0.12, s * 0.26, Math.PI, 0); x.lineTo(s * 0.26, s * 0.36); x.closePath(); x.stroke();
     x.beginPath(); x.moveTo(0, -s * 0.22); x.lineTo(0, s * 0.14); x.moveTo(-s * 0.12, -s * 0.08); x.lineTo(s * 0.12, -s * 0.08); x.stroke();
   },
+  extra(x, s) {                                                   // fusion vortex / interlocking rings
+    x.lineWidth = s * 0.08;
+    x.beginPath(); x.arc(-s * 0.12, 0, s * 0.22, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.arc(s * 0.12, 0, s * 0.22, 0, Math.PI * 2); x.stroke();
+  },
 };
 
 /** The playmat texture: felt with a woven grain, an ornate gold border, a rune circle in the middle, and framed zones with icons. */
@@ -105,6 +110,7 @@ export function drawMat() {
   for (const owner of [0, 1]) {
     for (let i = 0; i < 5; i++) { zone(owner, "mz", i); zone(owner, "sz", i); }
     zone(owner, "gy", 0, "GRAVE"); zone(owner, "deck", 0, "DECK");
+    zone(owner, "extra", 0, "EXTRA");
   }
   // the border: a gold double frame with corner ornaments, and a dark edge inside the cut
   const inset = 22;
@@ -129,7 +135,7 @@ export function drawMat() {
 }
 
 // ---- A generated card face ------------------------------------------------------------------------------------------
-const FRAME = { normal: ["#d9b44a", "#8a6a1c"], spell: ["#2fb592", "#126650"], trap: ["#b9569a", "#6a2056"] };
+const FRAME = { normal: ["#d9b44a", "#8a6a1c"], fusion: ["#9b59b6", "#5b2c6f"], spell: ["#2fb592", "#126650"], trap: ["#b9569a", "#6a2056"] };
 
 /** A 400 × 583 canvas showing [def] (name, level, ATK/DEF, effect text) in a made-up frame. */
 export function drawCardFace(def, extra = {}) {
@@ -137,7 +143,8 @@ export function drawCardFace(def, extra = {}) {
   const cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const x = cv.getContext("2d");
-  const [c1, c2] = FRAME[def.kind === "monster" ? "normal" : def.kind];
+  const frameKey = def.sub === "fusion" ? "fusion" : def.kind === "monster" ? "normal" : def.kind;
+  const [c1, c2] = FRAME[frameKey] || FRAME.normal;
   const g = x.createLinearGradient(0, 0, W, H);
   g.addColorStop(0, c1); g.addColorStop(1, c2);
   x.fillStyle = g; rr(x, 0, 0, W, H, 18); x.fill();

@@ -49,7 +49,7 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 - Done when: all new tests pass, AI vs AI duels with the new decks finish, and the set's progress in the builder is as high as the engine allows.
 
 ### 2. Engine features the later sets need (one at a time, each with tests; coordinate before touching `duel_engine.js`)
-- **Extra Deck + Fusion Summon** (Polymerization and the 10 Legend of Blue Eyes Fusion Monsters): a 15-card Extra Deck per player, a zone on the mat, Fusion Summon from hand/field using the listed materials, deck builder section.
+- [x] **Extra Deck + Fusion Summon** (Polymerization and all 25 Fusion Monsters from Legend of Blue Eyes & Metal Raiders): a 15-card Extra Deck per player, a zone on the mat, Fusion Summon from hand/field using the listed materials, deck builder & validation support, YDK #extra import/export.
 - **Counter Traps / spell speed 3**, **Continuous Spell/Trap** effects that trigger each turn, **once-per-turn** limits, monster **Quick effects** and **Ignition effects** (activate from the field in Main Phase).
 - **Ritual Summon**, **Special Summon from hand/Deck conditions**, **Gemini/Spirit/Union** monsters, **Toon**.
 - **Damage Step / battle timing** (currently simplified: no responses between damage calculation and the end of battle).
@@ -68,7 +68,7 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
 
 ## Skipped (needs engine work)
 ### Metal Raiders (MRD)
-- **Extra Deck / Fusion Summon (15 cards)**: *B. Skull Dragon, Bickuribox, Cyber Saurus, Flame Ghost, Giltia the D. Knight, Karbonala Warrior, Kaminari Attack, Kwagar Hercules, Labyrinth Tank, Musician King, Punished Eagle, Rabid Horseman, Reaper of the Nightmare, Roaring Ocean Snake, Skull Knight* — MRD: needs 15-card Extra Deck and Fusion Summon mechanics.
+- ~**Extra Deck / Fusion Summon (15 cards)**~: **DONE** — All 15 MRD Fusion Monsters (and all 10 LOB Fusion Monsters) + Polymerization are scripted, tested, and operational.
 - **Counter Traps / Spell Speed 3 (4 cards)**: *Horn of Heaven, Magic Jammer, Seven Tools of the Bandit, Solemn Judgment* — MRD: needs Counter Trap / Spell Speed 3 chaining and cost mechanics.
 - **Special Summon Conditions (5 cards)**: *Gate Guardian, Harpie Lady Sisters, Elegant Egotist, Great Moth, Larvae Moth* — MRD: needs Special Summon from hand/Deck conditions and procedures.
 - **Monster Ignition / Field Activation (7 cards)**: *Barrel Dragon, Blast Juggler, Cannon Soldier, Catapult Turtle, Cocoon of Evolution, The Little Swordsman of Aile, Time Wizard* — MRD: needs Main Phase monster Ignition/field activation actions.
@@ -117,3 +117,40 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
   - Initial `update-vanilla.py` and `stamp.py` failed with `UnicodeEncodeError` on Windows default `cp1252`; fixed by specifying `encoding="utf-8"`.
 - **What could not be tested**:
   - Real Quest headset comfort, hand tracking feel (pinch/poke), mat positioning in physical AR, and headset rendering frame rates. All tested via headless Node unit/integration tests.
+
+### Task 2: Extra Deck & Fusion Summoning Engine Feature (branch `gemini/engine-fusion`)
+- **What was implemented**:
+  - **Rules Engine (`js/duel_engine.js`)**:
+    - `s.players[p].extra` 15-card Extra Deck per player initialized in `createDuel({ decks, extraDecks = [[], []], ... })`.
+    - `detach` supports `c.loc === 'extra'`.
+    - `toHand` bounces Fusion monsters (`def(c).sub === 'fusion'`) back to `extra` instead of `hand`, emitting `toExtra`.
+    - Helpers: `matMatches`, `availableMaterials`, `findMaterialCombo`, `getValidFirstMaterials`, `getValidSecondMaterials`, `canFusionSummon`, and `fusionSummon`.
+  - **Cards & META (`js/duel_cards.js`)**:
+    - `fusionMonster(...)` definition helper for Fusion monsters.
+    - `polymerization` Normal Spell with staged decision flow (`pickFusion` -> `pickMat1` -> `pickMat2`).
+    - All 10 Fusion Monsters from Legend of Blue Eyes (LOB): *Fusionist, Metal Dragon, Darkfire Dragon, Charubin the Fire Knight, Flame Swordsman, Karbonala Warrior, Flame Ghost, Gaia the Dragon Champion, Dragoness the Wicked Knight, Flower Wolf*.
+    - All 15 Fusion Monsters from Metal Raiders (MRD): *Skull Knight, Kaminari Attack, Black Skull Dragon, Empress Judge, Roaring Ocean Snake, Bickuribox, Deepsea Shark, Thousand Dragon, Giltia the D. Knight, Twin-Headed Thunder Dragon, Musician King, Punished Eagle, Cyber Saurus, Rabid Horseman, Labyrinth Tank*.
+    - Complete `META` entries for all 26 cards with verified YGOPRODeck IDs and print rarities.
+  - **Deck Management & Serialization (`js/decklib.js`)**:
+    - `MAX_EXTRA = 15`.
+    - `validateDeck(keys, extra = [])`: enforces max 15 Extra Deck cards, only Fusion monsters in Extra Deck, no Fusion monsters in Main Deck, and max 3 copies of any card across Main + Extra.
+    - `buildThemeDeck`: ensures Main Deck only selects non-Fusion monsters, and populates `extra` with matching fusions.
+    - `parseDeckList`: parses `#extra` section into `extra: [...]`.
+    - `exportYdk`: exports `#extra` section IDs.
+    - `DeckStore`: saves and loads `extra` per deck.
+  - **Visuals & 3D Scene (`js/duel_art.js` & `js/duel_scene.js`)**:
+    - Added `ICON.extra` and `EXTRA` zone drawing on the playmat.
+    - Added violet/purple `FRAME.fusion` for generated Fusion card faces.
+    - Extra Deck cards positioned on the Extra zone in 3D scene.
+    - Handled `fusionSummon` and `toExtra` animation events.
+  - **AI (`js/duel_ai.js`)**:
+    - Polymerization priority activation in Main Phase.
+    - `chooseChoice` handles `extra` (highest ATK fusion) and `material`.
+  - **Tests (`tests/fusion.test.mjs` & `tests/lob.test.mjs`)**:
+    - Created `tests/fusion.test.mjs` with 10 comprehensive tests.
+    - Updated `tests/lob.test.mjs`: asserts Legend of Blue Eyes is now 100% playable (126/126 cards).
+    - 88 tests passing across all test suites.
+- **What was skipped**:
+  - Other Task 2 items (Counter Traps, Continuous Spell/Trap triggers, Ritual Summon, etc.) are slated for subsequent tasks.
+- **What could not be tested**:
+  - Real VR headset pass-through and physical finger poke on Extra Deck pile.

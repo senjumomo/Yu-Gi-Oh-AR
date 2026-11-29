@@ -273,14 +273,15 @@ export function createDuelScene(env) {
   }
 
   // --- view model + poses ---------------------------------------------------------------------------------------------
-  let view = null;                                   // { deck:[[],[]], hand, gy: arrays of uids }
+  let view = null;                                   // { deck:[[],[]], extra:[[],[]], hand, gy: arrays of uids }
   function viewFromEngine() {
-    const v = { deck: [[], []], hand: [[], []], gy: [[], []] };
+    const v = { deck: [[], []], extra: [[], []], hand: [[], []], gy: [[], []] };
     for (const p of [0, 1]) {
       const pl = s.players[p];
-      v.deck[p] = [...pl.deck]; v.hand[p] = [...pl.hand]; v.gy[p] = [...pl.gy];
+      v.deck[p] = [...pl.deck]; v.extra[p] = [...(pl.extra || [])]; v.hand[p] = [...pl.hand]; v.gy[p] = [...pl.gy];
       for (const uid of pl.banish) setV(uid, "banish", -1, false, "atk", p);
       for (const uid of pl.deck) setV(uid, "deck", -1, false, "atk", p);
+      for (const uid of (pl.extra || [])) setV(uid, "extra", -1, false, "atk", p);
       pl.hand.forEach((uid) => setV(uid, "hand", -1, false, "atk", p));
       pl.gy.forEach((uid) => setV(uid, "gy", -1, true, "atk", p));
       pl.mz.forEach((uid, i) => { if (uid != null) { const c = s.cards[uid]; setV(uid, "mz", i, c.faceUp, c.pos, p); } });
@@ -296,8 +297,11 @@ export function createDuelScene(env) {
   function vMove(uid, loc, zone = -1, { faceUp = null, pos = "atk", ctrl = null } = {}) {
     const dc = dcs.get(uid);
     const old = dc.v;
-    for (const list of [view.deck[dc.owner], view.hand[dc.owner], view.gy[dc.owner]]) { const i = list.indexOf(uid); if (i >= 0) list.splice(i, 1); }
+    for (const list of [view.deck[dc.owner], view.extra?.[dc.owner], view.hand[dc.owner], view.gy[dc.owner]]) {
+      if (list) { const i = list.indexOf(uid); if (i >= 0) list.splice(i, 1); }
+    }
     if (loc === "deck") view.deck[dc.owner].push(uid);
+    if (loc === "extra") (view.extra ||= [[], []])[dc.owner].push(uid);
     if (loc === "hand") view.hand[dc.owner].push(uid);
     if (loc === "gy") view.gy[dc.owner].push(uid);
     const up = faceUp != null ? faceUp : (loc === "gy" || loc === "mz" || loc === "sz" ? old.faceUp || loc === "gy" : false);
@@ -330,6 +334,11 @@ export function createDuelScene(env) {
         const { x, z } = zoneXZ(dc.owner, "gy", 0);
         pose = { x, y: 0.003 + list.indexOf(dc.uid) * 0.00045, z, yaw: dc.owner === 0 ? 0 : Math.PI, pitch: -Math.PI / 2, scale: 1 };
         t.flip = 0;
+      } else if (v.loc === "extra") {
+        const list = (view.extra && view.extra[dc.owner]) || [];
+        const { x, z } = zoneXZ(dc.owner, "extra", 0);
+        pose = { x, y: 0.003 + list.indexOf(dc.uid) * 0.00045, z, yaw: dc.owner === 0 ? 0 : Math.PI, pitch: -Math.PI / 2, scale: 1 };
+        t.flip = Math.PI;
       } else {                                       // deck
         const { x, z } = zoneXZ(dc.owner, "deck", 0);
         pose = { x, y: 0.003 + view.deck[dc.owner].length * 0.00045, z, yaw: dc.owner === 0 ? 0 : Math.PI, pitch: -Math.PI / 2, scale: 1 };
@@ -340,6 +349,8 @@ export function createDuelScene(env) {
     }
     setPile(piles["0deck"], view.deck[0].length); setPile(piles["1deck"], view.deck[1].length);
     setPile(piles["0gy"], view.gy[0].length); setPile(piles["1gy"], view.gy[1].length);
+    if (piles["0extra"]) setPile(piles["0extra"], (view.extra && view.extra[0].length) || 0);
+    if (piles["1extra"]) setPile(piles["1extra"], (view.extra && view.extra[1].length) || 0);
   }
   function snapAll() {
     for (const dc of dcs.values()) { Object.assign(dc.cur, dc.tgt); }
@@ -354,7 +365,7 @@ export function createDuelScene(env) {
       if (!w || w.loc !== v.loc || (w.loc === "mz" || w.loc === "sz" ? w.zone !== v.zone || w.faceUp !== v.faceUp || (w.loc === "mz" && w.pos !== v.pos) || w.ctrl !== v.ctrl : false)) bad++;
     }
     for (const p of [0, 1]) {
-      if (view.hand[p].join() !== s.players[p].hand.join() || view.deck[p].length !== s.players[p].deck.length || view.gy[p].join() !== s.players[p].gy.join()) bad++;
+      if (view.hand[p].join() !== s.players[p].hand.join() || view.deck[p].length !== s.players[p].deck.length || ((view.extra && view.extra[p].length) || 0) !== ((s.players[p].extra && s.players[p].extra.length) || 0) || view.gy[p].join() !== s.players[p].gy.join()) bad++;
     }
     if (bad) { self.drift += bad; console.warn("[duel] view drifted from the engine:", bad); }
     view = viewFromEngine();
@@ -364,7 +375,7 @@ export function createDuelScene(env) {
     const m = new Map();
     for (const p of [0, 1]) {
       const pl = s.players[p];
-      pl.deck.forEach((u) => m.set(u, { loc: "deck" })); pl.hand.forEach((u) => m.set(u, { loc: "hand" })); pl.gy.forEach((u) => m.set(u, { loc: "gy" }));
+      pl.deck.forEach((u) => m.set(u, { loc: "deck" })); (pl.extra || []).forEach((u) => m.set(u, { loc: "extra" })); pl.hand.forEach((u) => m.set(u, { loc: "hand" })); pl.gy.forEach((u) => m.set(u, { loc: "gy" }));
       pl.banish.forEach((u) => m.set(u, { loc: "banish" }));
       pl.mz.forEach((u, i) => { if (u != null) m.set(u, { loc: "mz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
       pl.sz.forEach((u, i) => { if (u != null) m.set(u, { loc: "sz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
@@ -697,6 +708,16 @@ export function createDuelScene(env) {
         if (dc.def.atk >= 2000) { burst(pos, { count: 36, color: 0xffd970 }); env.pulse(0.3, 30); }
         await sleep(0.3); break;
       }
+      case "fusionSummon": {
+        vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos, ctrl: ev.p }); retarget();
+        sfx("shimmer", 0.6, 1.2); env.sound.ui("place");
+        say(`${ev.p === 0 ? "You Fusion Summon" : "Opponent Fusion Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
+        await sleep(0.35);
+        const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
+        flash(pos, 0xdf88ff, 0.25, 0.7);
+        burst(pos, { count: 42, color: 0xdf88ff, speed: 0.35 }); env.pulse(0.4, 40);
+        await sleep(0.35); break;
+      }
       case "set":
         vMove(ev.uid, "mz", ev.zone, { faceUp: false, pos: "def", ctrl: ev.p }); retarget();
         sfx("flip", 0.5, 1.1); env.sound.ui("place"); say(`${ev.p === 0 ? "You set" : "Opponent sets"} a monster`, ev.p); await sleep(0.5); break;
@@ -800,6 +821,13 @@ export function createDuelScene(env) {
         flash(cardPos(dc), 0xaad8ff, 0.18, 0.5); sfx("whoosh", 0.5, 1.3);
         vMove(ev.uid, "hand", -1, { faceUp: false }); retarget();
         say(`${dc.def.name} returns to ${ev.owner === 0 ? "your" : "the opponent's"} hand`);
+        await sleep(0.55); break;
+      }
+      case "toExtra": {
+        const dc = dcs.get(ev.uid);
+        flash(cardPos(dc), 0xdf88ff, 0.18, 0.5); sfx("whoosh", 0.5, 1.3);
+        vMove(ev.uid, "extra", -1, { faceUp: false }); retarget();
+        say(`${dc.def.name} returns to the Extra Deck`);
         await sleep(0.55); break;
       }
       case "banish": {
@@ -1144,13 +1172,23 @@ export function createDuelScene(env) {
     opts = o;
     if (!backMat) backMat = new THREE.MeshBasicMaterial({ map: env.getBackTexture(), alphaMap: mask, alphaTest: 0.5, toneMapped: false });
     const first = o.first ?? (Math.random() < 0.5 ? 0 : 1);
-    s = createDuel({ decks: [o.deckCards[0], o.deckCards[1]], seed: o.seed ?? (Math.random() * 1e9) | 0, first });
+    s = createDuel({
+      decks: [o.deckCards[0], o.deckCards[1]],
+      extraDecks: [o.extraCards?.[0] || [], o.extraCards?.[1] || []],
+      seed: o.seed ?? (Math.random() * 1e9) | 0,
+      first,
+    });
     self.state = s;
     for (const c of Object.values(s.cards)) { const dc = makeDc(c); dcs.set(c.uid, dc); }
-    for (const [i, kind] of [[0, "deck"], [0, "gy"], [1, "deck"], [1, "gy"]]) makePile(i, kind);
+    for (const [i, kind] of [[0, "deck"], [0, "gy"], [0, "extra"], [1, "deck"], [1, "gy"], [1, "extra"]]) makePile(i, kind);
     view = viewFromEngine();
     // everything starts in the decks: the first draws deal the hands
-    for (const p of [0, 1]) { view.hand[p] = []; view.deck[p] = [...s.players[p].deck, ...s.players[p].hand]; for (const u of view.deck[p]) Object.assign(dcs.get(u).v, { loc: "deck" }); }
+    for (const p of [0, 1]) {
+      view.hand[p] = [];
+      view.deck[p] = [...s.players[p].deck, ...s.players[p].hand];
+      for (const u of view.deck[p]) Object.assign(dcs.get(u).v, { loc: "deck" });
+      for (const u of (view.extra?.[p] || [])) Object.assign(dcs.get(u).v, { loc: "extra" });
+    }
     retarget(); snapAll();
     lp.forEach((l, i) => { l.shown = l.target = l.max = s.players[i].lp; });
     lp[0].name = "You"; lp[1].name = "Opponent";
