@@ -279,6 +279,7 @@ export function createDuelScene(env) {
     for (const p of [0, 1]) {
       const pl = s.players[p];
       pl.deck.forEach((u) => m.set(u, { loc: "deck" })); pl.hand.forEach((u) => m.set(u, { loc: "hand" })); pl.gy.forEach((u) => m.set(u, { loc: "gy" }));
+      pl.banish.forEach((u) => m.set(u, { loc: "banish" }));
       pl.mz.forEach((u, i) => { if (u != null) m.set(u, { loc: "mz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
       pl.sz.forEach((u, i) => { if (u != null) m.set(u, { loc: "sz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
     }
