@@ -29,7 +29,11 @@ covers the app. Read the relevant one before changing it.
   `{events}`. Players with no legal response are passed automatically (`settle`); speed-1 Spells can never be chained
   (tested). The human is always seat 0. Check duel changes with `tools/e2e-duel.mjs` (clicks the real menus, then an AI-vs-AI
   duel) and `tools/e2e-duel-xr.mjs` (emulated Quest); `?mode=duel&seed=N&first=0|1&duelspeed=8&autoduel=1` on the page for
-  tests. Real-headset feel (hand tracking, comfort, the mat on a real table, performance) is untested: say so.
+  tests. Effects: a card's `effect` has `speed`, optional `trigger` ('flip' | 'sentToGy' | a window like 'summoned'),
+  `targets`, `resolve` and `stages` (named follow-ups run after a decision: `H.ask(...)` pauses the chain and sets
+  `s.choice`; the scene turns `s.choice` into taps). Stat changes live in `card.atkMod/defMod` (equips); never read raw
+  `CARDS[id].atk` for a card on the field, use `atk(c)`. New events the scene must handle: effect, equip, control, toHand,
+  banish, search. Real-headset feel (hand tracking, comfort, the mat on a real table, performance) is untested: say so.
   Card data (`ygo` ids, stats) was checked against YGOPRODeck; verify any new card the same way.
 
 ## Environment setup (cloud container)

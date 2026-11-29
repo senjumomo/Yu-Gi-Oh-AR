@@ -63,7 +63,7 @@ function drawInspect(ctx, w, h, st) {
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   UI.fit(ctx, st.name, w - 24, 17, 10, "800"); ctx.fillStyle = UI.THEME.text; ctx.fillText(st.name, 12, 24);
   ctx.font = `600 11.5px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(st.line, 12, 40);
-  if (st.stats) { ctx.font = `800 14px ${UI.FONT}`; ctx.fillStyle = UI.THEME.gold; ctx.fillText(st.stats, 12, 60); }
+  if (st.stats) { UI.fit(ctx, st.stats, w - 24, 14, 8, "800"); ctx.fillStyle = UI.THEME.gold; ctx.fillText(st.stats, 12, 60); }
   ctx.font = `500 11px ${UI.FONT}`; ctx.fillStyle = "rgba(255,255,255,0.88)";
   let y = st.stats ? 78 : 62;
   for (const l of UI.wrap(ctx, st.text || "", w - 24).slice(0, 7)) { ctx.fillText(l, 12, y); y += 14; }
@@ -74,10 +74,10 @@ function drawStat(ctx, w, h, st) {
   ctx.lineWidth = 0.7; ctx.strokeStyle = st.pos === "atk" ? "rgba(255,205,80,0.8)" : "rgba(120,200,255,0.8)"; ctx.beginPath(); ctx.roundRect(0.4, 0.4, w - 0.8, h - 0.8, h / 2); ctx.stroke();
   ctx.textBaseline = "middle"; ctx.textAlign = "center";
   const on = st.pos === "atk", ca = st.am > 0 ? UI.THEME.mint : st.am < 0 ? UI.THEME.red : "#fff";
-  ctx.font = `${on ? 800 : 600} 8.6px ${UI.FONT}`; ctx.fillStyle = on ? ca : UI.THEME.dim; ctx.fillText(`${st.a}`, w * 0.29, h / 2 + 0.3);
+  ctx.font = `${on ? 800 : 600} 9.6px ${UI.FONT}`; ctx.fillStyle = on ? ca : UI.THEME.dim; ctx.fillText(`${st.a}`, w * 0.29, h / 2 + 0.3);
   ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fillText("/", w / 2, h / 2 + 0.3);
   const cd = st.dm > 0 ? UI.THEME.mint : st.dm < 0 ? UI.THEME.red : "#fff";
-  ctx.font = `${on ? 600 : 800} 8.6px ${UI.FONT}`; ctx.fillStyle = on ? UI.THEME.dim : cd; ctx.fillText(`${st.d}`, w * 0.71, h / 2 + 0.3);
+  ctx.font = `${on ? 600 : 800} 9.6px ${UI.FONT}`; ctx.fillStyle = on ? UI.THEME.dim : cd; ctx.fillText(`${st.d}`, w * 0.71, h / 2 + 0.3);
 }
 function drawCount(ctx, w, h, st) {
   if (st.n == null) return;
@@ -88,7 +88,8 @@ function drawCount(ctx, w, h, st) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 export function createDuelScene(env) {
-  const SPEED = Number(new URLSearchParams(location.search).get("duelspeed")) || 1;
+  const SPEED0 = Number(new URLSearchParams(location.search).get("duelspeed")) || 1;
+  let fast = false;                                   // the Speed button doubles everything
   const root = new THREE.Group();                    // the mat's centre; its +Z faces you
   root.visible = false;
   root.rotation.order = "YXZ";
@@ -298,9 +299,9 @@ export function createDuelScene(env) {
   }
 
   // --- panels ---------------------------------------------------------------------------------------------------------
-  const lpMine = UI.makePanel(0.15, 0.07, drawLP, { order: 53 }), lpOpp = UI.makePanel(0.15, 0.07, drawLP, { order: 53 });
-  lpMine.position.set(-0.264, 0.012, 0.105); lpMine.rotation.x = -1.25;
-  lpOpp.position.set(0.264, 0.012, -0.105); lpOpp.rotation.x = -1.25;
+  const lpMine = UI.makePanel(0.13, 0.07, drawLP, { order: 53 }), lpOpp = UI.makePanel(0.13, 0.07, drawLP, { order: 53 });
+  lpMine.position.set(-0.278, 0.012, 0.105); lpMine.rotation.x = -1.25;            // (clear of the first monster zone)
+  lpOpp.position.set(0.278, 0.012, -0.105); lpOpp.rotation.x = -1.25;
   const lp = [{ mesh: lpMine, shown: 8000, target: 8000, max: 8000, name: "You", color: UI.THEME.gold }, { mesh: lpOpp, shown: 8000, target: 8000, max: 8000, name: "Opponent", color: UI.THEME.pink }];
   const status = UI.makePanel(0.3, 0.05, drawStatus, { order: 53 });
   status.position.set(0, 0.02, -0.305); status.rotation.x = -1.1;
@@ -413,6 +414,7 @@ export function createDuelScene(env) {
   const sysBtns = {
     move: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Move mat", icon: "recenter", tone: "glass" }, onPress: () => self.beginMove() }),
     sound: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Sound", icon: "sound", tone: "glass" }, onPress: () => env.toggleSound() }),
+    speed: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Speed ×1", icon: "skip", tone: "glass" }, onPress: () => { fast = !fast; env.sound.ui("click"); } }),
     exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
       if (env.now() < exitArmed) { exitArmed = 0; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
   };
@@ -461,7 +463,7 @@ export function createDuelScene(env) {
 
   // --- time: sleep() resolves on the scene's clock (so a slow frame rate slows the duel, not skips it) ------------------
   const sleepers = [];
-  const sleep = (sec) => new Promise((res) => sleepers.push({ t: sec / SPEED, res }));
+  const sleep = (sec) => new Promise((res) => sleepers.push({ t: sec / (SPEED0 * (fast ? 2 : 1)), res }));
   let runToken = 0;
 
   // --- positions of things in the world, for effects --------------------------------------------------------------------
@@ -579,7 +581,7 @@ export function createDuelScene(env) {
       case "damage": case "heal": {
         const i = ev.p, l = lp[i];
         l.target = ev.lp;
-        const at = new THREE.Vector3(i === 0 ? -0.264 : 0.264, 0.06, i === 0 ? 0.105 : -0.105);
+        const at = new THREE.Vector3(i === 0 ? -0.278 : 0.278, 0.06, i === 0 ? 0.105 : -0.105);
         popup((ev.t === "damage" ? "-" : "+") + ev.amount, at, ev.t === "damage" ? UI.THEME.red : UI.THEME.mint);
         if (ev.t === "damage") { sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("hit"); } else sfx("twinkle", 0.5, 1.3);
         await sleep(0.7); break;
@@ -787,7 +789,7 @@ export function createDuelScene(env) {
 
   // The graveyard viewer: a floating grid of the cards in one graveyard.
   const viewer = new THREE.Group();
-  viewer.position.set(0, 0.18, 0.04); viewer.rotation.x = -0.65; viewer.visible = false;
+  viewer.position.set(0, 0.12, 0.17); viewer.rotation.x = -0.95;       // over your side, where you are looking viewer.visible = false;
   root.add(viewer);
   const viewerCards = [];
   function closeViewer() {
@@ -971,6 +973,8 @@ export function createDuelScene(env) {
     for (const b of [...btns, ...Object.values(sysBtns)]) b.update(dt, time);
     const armed = env.now() < exitArmed;
     if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
+    const spTxt = fast ? "Speed ×2" : "Speed ×1";
+    if (sysBtns.speed.st.text !== spTxt) sysBtns.speed.set({ text: spTxt, tone: fast ? "primary" : "glass" });
     const muted = env.sound.muted;
     if ((sysBtns.sound.st.icon === "mute") !== muted) sysBtns.sound.set({ text: muted ? "Muted" : "Sound", icon: muted ? "mute" : "sound" });
     if (drag) {
@@ -996,7 +1000,7 @@ export function createDuelScene(env) {
       const showStat = dc.group.visible && dc.v.loc === "mz" && dc.v.faceUp && s;
       if (showStat) {
         const ec = s.cards[dc.uid], A = atkOf(ec), D = dfnOf(ec), key = `${A}/${D}/${dc.v.pos}`;
-        if (!dc.stat) { dc.stat = UI.makePanel(0.05, 0.016, drawStat, { order: 51 }); dc.stat.rotation.x = -1.0; root.add(dc.stat); }
+        if (!dc.stat) { dc.stat = UI.makePanel(0.056, 0.018, drawStat, { order: 51 }); dc.stat.rotation.x = -1.0; root.add(dc.stat); }
         if (dc.statKey !== key) { dc.statKey = key; dc.stat.userData.redraw({ a: A, d: D, pos: dc.v.pos, am: A - (dc.def.atk || 0), dm: D - (dc.def.def || 0) }); }
         const side = dc.v.ctrl === 0 ? 1 : -1, reach = dc.v.pos === "def" ? 0.026 : 0.038;
         dc.stat.position.set(c.x, 0.008, c.z + side * reach);

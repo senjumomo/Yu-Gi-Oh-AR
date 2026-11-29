@@ -83,13 +83,24 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
   text. Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
 - **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and
   **Face me** fine-tune it. The mat starts about 50 cm in front of you, 50 cm below your eyes.
-- **What's in it:** 16 Normal Monsters, 9 Spells, 5 Traps, two 40-card starter decks (`js/duel_cards.js`). Real card scans load
-  from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
-- **Not there yet:** monster effects, Fusion/Synchro/Xyz, Field/Continuous/Equip cards, Counter Traps, online play.
+- **Effects you'll meet:** Flip effects (Man-Eater Bug destroys a monster, Hane-Hane bounces one), "sent to the Graveyard"
+  searches (Sangan, Witch of the Black Forest: pick from a list of your Deck), Equip Spells (Legendary Sword, Dragon Treasure),
+  taking control until the End Phase (Change of Heart), draw-and-discard (Graceful Charity, Card Destruction), banishing
+  (Bottomless Trap Hole). When an effect needs a decision you tap the card to discard, the monster to target, or the card
+  to add from your Deck (long lists have a **More cards ›** button).
+- **Reading the table:** every face-up monster has an ATK/DEF plate (green = boosted), the opponent's last actions show under
+  "Your turn", and resting the pointer on any card for a moment reads it on the left. **Speed ×2** (left of the mat) doubles
+  the animations.
+- **What's in it:** 20 monsters (16 vanilla, 4 with effects), 14 Spells, 6 Traps, two 40-card starter decks (`js/duel_cards.js`).
+  Real card scans load from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
+- **Simplified:** Sangan and Witch of the Black Forest have no "once per turn / same name" lock; equips go on your own monsters
+  only; flip effects activate after the Summon's response window; no damage-step timing.
+- **Not there yet:** Fusion/Synchro/Xyz, Field and Continuous cards, Counter Traps, online play.
 
 How it is built:
 - `js/duel_engine.js`: the rules (phases, summons and tributes, battle, Spells/Traps/Quick-Play with a chain and response
-  windows). Plain JS, no DOM, runs in Node. The state is plain JSON.
+  windows, Equip Spells, triggered effects, control change, and decisions in the middle of an effect via `s.choice`).
+  Plain JS, no DOM, runs in Node. The state is plain JSON.
 - `js/duel_cards.js`: the cards and decks. `js/duel_ai.js`: the opponent (it only picks one of the engine's legal actions).
 - `js/duel_scene.js`: the mat, cards and menus in three.js. It plays the engine's *events* one at a time (so cards move in the
   order things happened) and checks afterwards that what it shows matches the engine. `js/duel_art.js`: the mat and the

@@ -202,6 +202,7 @@ await h.shot("4e-positions");
 await scenario("31");
 const sangan = await place(0, "sangan", "mz", { faceUp: true, summonTurn: 0 });
 const bigDragon = await place(0, "blue_eyes_white_dragon", "deck");
+for (let i = 0; i < 14; i++) await place(0, "silver_fang", "deck");              // (a long list, so the viewer needs a second page)
 const dh = await place(0, "dark_hole", "hand");
 await h.sleep(500);
 await clickCard(dh); await clickBtn("Activate");
