@@ -46,6 +46,11 @@ covers the app. Read the relevant one before changing it.
   (big card + text + the `where: "popup"` menu items from `itemsFor()`); picking something that needs a target closes it
   (`ui.mode` set → popup steps aside). Opponent cards get Close only. Tests: `node --test tests/*.test.mjs` (the directory form
   `tests/` does not work), `tools/e2e-decks.mjs`, scenarios L (popup) and M (showcase/Continue/Last move) in `tools/e2e-duel.mjs`.
+  **Effect templates** (`js/duel_fx.js`): `fx({ burn: 500 })`, `fx({ all: {who:'opp'}, do:'destroy' })`, `fx({ target:{...}, do:'toHand',
+  trigger:'flip' })`, `fx({ speed:2, when:{opp:'attack'}, attack:'negate' })` etc. build the same effect object as hand-written code
+  (pieces and selectors are documented at the top of the file). ~40 cards use them; write NEW simple cards as templates and only
+  hand-code cards with unusual rules (they can mix: spread an `fx(...)` result and override `resolve`). Add a piece to `duel_fx.js`
+  (with a test in `tests/fx.test.mjs`) when you see a pattern three cards share.
   **Set-by-set plan** (the user chose "complete a set at a time, oldest first"; Legend of Blue Eyes is done except the Extra Deck
   cards): `data/allcards.json` (every card, `[id, name, code]`), `data/sets.json` (`SETS` in `tools/update-vanilla.py`) and
   `DL.setProgress(code)` show what's missing. **A card's `ygo` must be its MAIN id from allcards.json, not an alt-art id** (the

@@ -123,6 +123,8 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
 - **Not there yet:** the Extra Deck (Fusion/Synchro/Xyz/Link), Pendulum and Ritual cards, Counter Traps, online play.
 
 How it is built:
+- `js/duel_fx.js`: effect templates: a simple card is one line of data ("burn 500", "destroy all of the opponent's monsters") and the
+  engine gets the same effect as hand-written code. Cards with unusual rules are still written by hand.
 - `js/duel_engine.js`: the rules (phases, summons and tributes, battle, Spells/Traps/Quick-Play with a chain and response
   windows, Equip Spells, triggered effects, control change, and decisions in the middle of an effect via `s.choice`).
   Plain JS, no DOM, runs in Node. The state is plain JSON.

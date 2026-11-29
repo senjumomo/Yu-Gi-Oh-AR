@@ -8,6 +8,8 @@
 //   effect.resolve(H, s, link)                 link = { ctrl, uid, target, negated }
 // Card names and stats are game data. No card art lives in this repo; images load at runtime.
 
+import { fx } from './duel_fx.js';
+
 export const CARDS = {};
 
 function monster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', effect = null, text = '') {
@@ -40,17 +42,8 @@ monster('blue_eyes_white_dragon', 'Blue-Eyes White Dragon', 8, 3000, 2500, 'Drag
 
 // ---- Effect monsters: Flip effects and "sent to the Graveyard" effects --------------------------------------------------
 // (Triggers go on the chain; the owner picks the target when the effect activates, or the card from the Deck when it resolves.)
-const allMonsters = (H, s) => [0, 1].flatMap((p) => H.monsters(s, p).map((c) => c.uid));
-monster('man_eater_bug', 'Man-Eater Bug', 2, 450, 600, 'Insect', 'EARTH', {
-  speed: 1, trigger: 'flip',
-  targets: (H, s) => allMonsters(H, s),
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'mz') H.destroy(s, c.uid); },
-}, 'FLIP: Target 1 monster on the field; destroy it.');
-monster('hane_hane', 'Hane-Hane', 2, 450, 500, 'Beast', 'EARTH', {
-  speed: 1, trigger: 'flip',
-  targets: (H, s) => allMonsters(H, s),
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'mz') H.toHand(s, c.uid); },
-}, "FLIP: Select 1 monster on the field and return it to its owner's hand.");
+monster('man_eater_bug', 'Man-Eater Bug', 2, 450, 600, 'Insect', 'EARTH', fx({ trigger: 'flip', target: { who: 'both' }, do: 'destroy' }), 'FLIP: Target 1 monster on the field; destroy it.');
+monster('hane_hane', 'Hane-Hane', 2, 450, 500, 'Beast', 'EARTH', fx({ trigger: 'flip', target: { who: 'both' }, do: 'toHand' }), "FLIP: Select 1 monster on the field and return it to its owner's hand.");
 const searchMonster = (id, name, level, atkv, defv, type, attr, stat, text) => monster(id, name, level, atkv, defv, type, attr, {
   speed: 1, trigger: 'sentToGy',
   resolve: (H, s, link) => {
@@ -63,23 +56,11 @@ searchMonster('sangan', 'Sangan', 3, 1000, 600, 'Fiend', 'DARK', 'atk', 'If this
 searchMonster('witch_of_the_black_forest', 'Witch of the Black Forest', 4, 1100, 1200, 'Spellcaster', 'DARK', 'def', 'If this card is sent from the field to the Graveyard: add 1 monster with 1500 or less DEF from your Deck to your hand.');
 
 // ---- Spells ---------------------------------------------------------------------------------------------------
-spell('pot_of_greed', 'Pot of Greed', 'normal', 'Draw 2 cards.', {
-  speed: 1,
-  canActivate: (H, s, ctrl) => s.players[ctrl].deck.length >= 2,
-  resolve: (H, s, link) => H.draw(s, link.ctrl, 2),
-});
+spell('pot_of_greed', 'Pot of Greed', 'normal', 'Draw 2 cards.', fx({ draw: 2 }));
 
-spell('raigeki', 'Raigeki', 'normal', "Destroy all monsters your opponent controls.", {
-  speed: 1,
-  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).length > 0,
-  resolve: (H, s, link) => H.monsters(s, 1 - link.ctrl).forEach((c) => H.destroy(s, c.uid)),
-});
+spell('raigeki', 'Raigeki', 'normal', 'Destroy all monsters your opponent controls.', fx({ all: { who: 'opp' }, do: 'destroy' }));
 
-spell('dark_hole', 'Dark Hole', 'normal', 'Destroy all monsters on the field.', {
-  speed: 1,
-  canActivate: (H, s) => H.monsters(s, 0).length + H.monsters(s, 1).length > 0,
-  resolve: (H, s) => [0, 1].forEach((p) => H.monsters(s, p).forEach((c) => H.destroy(s, c.uid))),
-});
+spell('dark_hole', 'Dark Hole', 'normal', 'Destroy all monsters on the field.', fx({ all: { who: 'both' }, do: 'destroy' }));
 
 spell('monster_reborn', 'Monster Reborn', 'normal', 'Special Summon 1 monster from either Graveyard.', {
   speed: 1,
@@ -91,44 +72,15 @@ spell('monster_reborn', 'Monster Reborn', 'normal', 'Special Summon 1 monster fr
   },
 });
 
-spell('fissure', 'Fissure', 'normal', "Destroy the face-up monster your opponent controls with the lowest ATK.", {
-  speed: 1,
-  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).some((c) => c.faceUp),
-  resolve: (H, s, link) => {
-    const ups = H.monsters(s, 1 - link.ctrl).filter((c) => c.faceUp);
-    if (!ups.length) return;
-    ups.sort((a, b) => H.atk(a) - H.atk(b));
-    H.destroy(s, ups[0].uid);
-  },
-});
+spell('fissure', 'Fissure', 'normal', 'Destroy the face-up monster your opponent controls with the lowest ATK.', fx({ lowest: { who: 'opp', faceUp: true }, do: 'destroy' }));
 
-spell('hinotama', 'Hinotama', 'normal', 'Inflict 500 damage to your opponent.', {
-  speed: 1,
-  canActivate: () => true,
-  resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 500),
-});
+spell('hinotama', 'Hinotama', 'normal', 'Inflict 500 damage to your opponent.', fx({ burn: 500 }));
 
-spell('dian_keto', 'Dian Keto the Cure Master', 'normal', 'Gain 1000 Life Points.', {
-  speed: 1,
-  canActivate: () => true,
-  resolve: (H, s, link) => H.heal(s, link.ctrl, 1000),
-});
+spell('dian_keto', 'Dian Keto the Cure Master', 'normal', 'Gain 1000 Life Points.', fx({ heal: 1000 }));
 
-spell('heavy_storm', 'Heavy Storm', 'normal', 'Destroy all other Spell and Trap Cards on the field.', {
-  speed: 1,
-  canActivate: (H, s, ctrl, self) => [0, 1].some((p) => H.spellTraps(s, p).some((c) => c.uid !== self.uid)),
-  resolve: (H, s, link) => [0, 1].forEach((p) => H.spellTraps(s, p).forEach((c) => { if (c.uid !== link.uid) H.destroy(s, c.uid); })),
-});
+spell('heavy_storm', 'Heavy Storm', 'normal', 'Destroy all other Spell and Trap Cards on the field.', fx({ all: { who: 'both', kind: 'spelltrap' }, do: 'destroy' }));
 
-spell('mystical_space_typhoon', 'Mystical Space Typhoon', 'quick', 'Target 1 Spell/Trap on the field; destroy it.', {
-  speed: 2,
-  targets: (H, s, ctrl, self) => [0, 1].flatMap((p) => H.spellTraps(s, p).filter((c) => c.uid !== self.uid).map((c) => c.uid)),
-  canActivate: (H, s, ctrl, self) => [0, 1].some((p) => H.spellTraps(s, p).some((c) => c.uid !== self.uid)),
-  resolve: (H, s, link) => {
-    const c = s.cards[link.target];
-    if (c && c.loc === 'sz') H.destroy(s, c.uid);
-  },
-});
+spell('mystical_space_typhoon', 'Mystical Space Typhoon', 'quick', 'Target 1 Spell/Trap on the field; destroy it.', fx({ speed: 2, target: { who: 'both', kind: 'spelltrap' }, do: 'destroy' }));
 
 spell('graceful_charity', 'Graceful Charity', 'normal', 'Draw 3 cards, then discard 2 cards.', {
   speed: 1,
@@ -157,89 +109,26 @@ spell('change_of_heart', 'Change of Heart', 'normal', 'Target 1 monster your opp
   resolve: (H, s, link) => { H.takeControl(s, link.target, link.ctrl); },
 });
 
-const equipSpell = (id, name, type, text) => spell(id, name, 'equip', text, {
-  speed: 1,
-  targets: (H, s, ctrl) => H.monsters(s, ctrl).filter((c) => c.faceUp && H.def(c).type === type).map((c) => c.uid),
-  canActivate: (H, s, ctrl) => H.monsters(s, ctrl).some((c) => c.faceUp && H.def(c).type === type),
-  resolve: (H, s, link) => { H.equip(s, link.uid, link.target, 300, 300); },
-});
+const equipSpell = (id, name, type, text) => spell(id, name, 'equip', text, fx({ equip: { type, atk: 300, def: 300 } }));
 equipSpell('legendary_sword', 'Legendary Sword', 'Warrior', 'Equip only to a Warrior monster you control. It gains 300 ATK/DEF.');
 equipSpell('dragon_treasure', 'Dragon Treasure', 'Dragon', 'Equip only to a Dragon monster you control. It gains 300 ATK/DEF.');
 
 // ---- Traps ----------------------------------------------------------------------------------------------------
-const attackedByOpponent = (s, ctrl, ev) => ev && ev.kind === 'attackDeclared' && s.cards[ev.attacker] && s.cards[ev.attacker].ctrl !== ctrl;
 
-trap('mirror_force', 'Mirror Force', "When an opponent's monster declares an attack: destroy all your opponent's Attack Position monsters.", {
-  speed: 2,
-  trigger: 'attackDeclared',
-  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
-  resolve: (H, s, link) => H.monsters(s, 1 - link.ctrl).filter((c) => c.pos === 'atk').forEach((c) => H.destroy(s, c.uid)),
-});
+trap('mirror_force', 'Mirror Force', "When an opponent's monster declares an attack: destroy all your opponent's Attack Position monsters.", fx({ speed: 2, when: { opp: 'attack' }, all: { who: 'opp', pos: 'atk' }, do: 'destroy' }));
 
-trap('negate_attack', 'Negate Attack', "When an opponent's monster declares an attack: negate the attack, then end the Battle Phase.", {
-  speed: 2,
-  trigger: 'attackDeclared',
-  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
-  resolve: (H, s) => { if (s.flow && s.flow.kind === 'attack') { s.flow.negated = true; s.flow.endBattle = true; } },
-});
+trap('negate_attack', 'Negate Attack', "When an opponent's monster declares an attack: negate the attack, then end the Battle Phase.", fx({ speed: 2, when: { opp: 'attack' }, attack: 'negateEnd' }));
 
-trap('sakuretsu_armor', 'Sakuretsu Armor', "When an opponent's monster declares an attack: destroy the attacking monster.", {
-  speed: 2,
-  trigger: 'attackDeclared',
-  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
-  resolve: (H, s) => { if (s.flow && s.flow.kind === 'attack') H.destroy(s, s.flow.atk); },
-});
+trap('sakuretsu_armor', 'Sakuretsu Armor', "When an opponent's monster declares an attack: destroy the attacking monster.", fx({ speed: 2, when: { opp: 'attack' }, attack: 'destroy' }));
 
-trap('magic_cylinder', 'Magic Cylinder', "When an opponent's monster declares an attack: negate the attack, and inflict damage to your opponent equal to its ATK.", {
-  speed: 2,
-  trigger: 'attackDeclared',
-  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
-  resolve: (H, s, link) => {
-    if (!(s.flow && s.flow.kind === 'attack')) return;
-    const a = s.cards[s.flow.atk];
-    s.flow.negated = true;
-    if (a && a.loc === 'mz') H.damage(s, 1 - link.ctrl, H.atk(a));
-  },
-});
+trap('magic_cylinder', 'Magic Cylinder', "When an opponent's monster declares an attack: negate the attack, and inflict damage to your opponent equal to its ATK.", fx({ speed: 2, when: { opp: 'attack' }, attack: 'reflect' }));
 
-trap('trap_hole', 'Trap Hole', 'When your opponent Normal or Flip Summons 1 monster with 1000 or more ATK: destroy that monster.', {
-  speed: 2,
-  trigger: 'summoned',
-  canActivate: (H, s, ctrl, self, ev) => {
-    if (!ev || ev.kind !== 'summoned') return false;
-    const c = s.cards[ev.uid];
-    return !!c && c.loc === 'mz' && c.ctrl !== ctrl && H.atk(c) >= 1000;
-  },
-  resolve: (H, s, link) => {
-    const ev = link.trigger;
-    const c = ev && s.cards[ev.uid];
-    if (c && c.loc === 'mz') H.destroy(s, c.uid);
-  },
-});
+trap('trap_hole', 'Trap Hole', 'When your opponent Normal or Flip Summons 1 monster with 1000 or more ATK: destroy that monster.', fx({ speed: 2, when: { opp: 'summon', minAtk: 1000 }, summoned: 'destroy' }));
 
-trap('bottomless_trap_hole', 'Bottomless Trap Hole', 'When your opponent Summons a monster with 1500 or more ATK: destroy it and banish it.', {
-  speed: 2,
-  trigger: 'summoned',
-  canActivate: (H, s, ctrl, self, ev) => {
-    if (!ev || ev.kind !== 'summoned') return false;
-    const c = s.cards[ev.uid];
-    return !!c && c.loc === 'mz' && c.ctrl !== ctrl && H.atk(c) >= 1500;
-  },
-  resolve: (H, s, link) => {
-    const c = link.trigger && s.cards[link.trigger.uid];
-    if (c && c.loc === 'mz' && H.atk(c) >= 1500) H.banish(s, c.uid);
-  },
-});
+trap('bottomless_trap_hole', 'Bottomless Trap Hole', 'When your opponent Summons a monster with 1500 or more ATK: destroy it and banish it.', fx({ speed: 2, when: { opp: 'summon', minAtk: 1500 }, summoned: 'banish' }));
 
 // ---- Legend of Blue Eyes White Dragon: the rest of the set (Fusion Monsters and Polymerization need the Extra Deck: not yet) ----
-const fieldSpell = (id, name, text, up, down = []) => spell(id, name, 'field', text, {
-  speed: 1, stays: true,
-  field: (d) => (d.kind !== 'monster' ? 0 : (up.includes(d.type) ? 200 : 0) - (down.includes(d.type) ? 200 : 0)),
-  canActivate: () => true,
-  resolve: (H, s, link) => {                                   // a new Field Spell replaces your old one
-    for (const c of H.spellTraps(s, link.ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);
-  },
-});
+const fieldSpell = (id, name, text, up, down = []) => spell(id, name, 'field', text, fx({ field: { up, down } }));
 fieldSpell('forest', 'Forest', 'All Insect, Beast, Plant and Beast-Warrior monsters on the field gain 200 ATK/DEF.', ['Insect', 'Beast', 'Plant', 'Beast-Warrior']);
 fieldSpell('mountain', 'Mountain', 'All Dragon, Winged Beast and Thunder monsters on the field gain 200 ATK/DEF.', ['Dragon', 'Winged Beast', 'Thunder']);
 fieldSpell('sogen', 'Sogen', 'All Warrior and Beast-Warrior monsters on the field gain 200 ATK/DEF.', ['Warrior', 'Beast-Warrior']);
@@ -261,10 +150,10 @@ equipSpell('silver_bow_and_arrow', 'Silver Bow and Arrow', 'Fairy', 'Equip only 
 equipSpell('vile_germs', 'Vile Germs', 'Plant', 'Equip only to a Plant monster you control. It gains 300 ATK/DEF.');
 equipSpell('violet_crystal', 'Violet Crystal', 'Zombie', 'Equip only to a Zombie monster you control. It gains 300 ATK/DEF.');
 
-spell('final_flame', 'Final Flame', 'normal', 'Inflict 600 damage to your opponent.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 600) });
-spell('sparks', 'Sparks', 'normal', 'Inflict 200 damage to your opponent.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 200) });
-spell('goblins_secret_remedy', "Goblin's Secret Remedy", 'normal', 'Gain 600 Life Points.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.heal(s, link.ctrl, 600) });
-spell('red_medicine', 'Red Medicine', 'normal', 'Gain 500 Life Points.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.heal(s, link.ctrl, 500) });
+spell('final_flame', 'Final Flame', 'normal', 'Inflict 600 damage to your opponent.', fx({ burn: 600 }));
+spell('sparks', 'Sparks', 'normal', 'Inflict 200 damage to your opponent.', fx({ burn: 200 }));
+spell('goblins_secret_remedy', "Goblin's Secret Remedy", 'normal', 'Gain 600 Life Points.', fx({ heal: 600 }));
+spell('red_medicine', 'Red Medicine', 'normal', 'Gain 500 Life Points.', fx({ heal: 500 }));
 
 const gyMonsters = (H, s, p) => s.players[p].gy.filter((u) => H.def(s.cards[u]).kind === 'monster');
 spell('gravedigger_ghoul', 'Gravedigger Ghoul', 'normal', "Banish up to 2 monsters from your opponent's Graveyard.", {
@@ -274,19 +163,8 @@ spell('gravedigger_ghoul', 'Gravedigger Ghoul', 'normal', "Banish up to 2 monste
   stages: { banish: (H, s, link, picked) => picked.forEach((u) => H.banish(s, u)) },
 });
 
-const faceUpOf = (H, s, kind) => [0, 1].flatMap((p) => H.spellTraps(s, p).filter((c) => c.faceUp && H.def(c).kind === kind).map((c) => c.uid));
-spell('remove_trap', 'Remove Trap', 'normal', 'Target 1 face-up Trap Card on the field; destroy it.', {
-  speed: 1,
-  targets: (H, s) => faceUpOf(H, s, 'trap'),
-  canActivate: (H, s) => faceUpOf(H, s, 'trap').length > 0,
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
-});
-spell('stop_defense', 'Stop Defense', 'normal', "Target 1 face-up Defense Position monster your opponent controls; change it to Attack Position.", {
-  speed: 1,
-  targets: (H, s, ctrl) => H.monsters(s, 1 - ctrl).filter((c) => c.faceUp && c.pos === 'def').map((c) => c.uid),
-  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).some((c) => c.faceUp && c.pos === 'def'),
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'mz') H.setPosition(s, c.uid, 'atk'); },
-});
+spell('remove_trap', 'Remove Trap', 'normal', 'Target 1 face-up Trap Card on the field; destroy it.', fx({ target: { who: 'both', kind: 'trap', faceUp: true }, do: 'destroy' }));
+spell('stop_defense', 'Stop Defense', 'normal', 'Target 1 face-up Defense Position monster your opponent controls; change it to Attack Position.', fx({ target: { who: 'opp', faceUp: true, pos: 'def' }, do: 'attack' }));
 spell('swords_of_revealing_light', 'Swords of Revealing Light', 'normal',
   "Flip all monsters your opponent controls face-up. This card stays on the field for 3 of your opponent's turns (destroyed at the End Phase of the 3rd); your opponent's monsters cannot declare an attack while it is face-up.", {
   speed: 1, stays: true,
@@ -321,16 +199,8 @@ trap('two_pronged_attack', 'Two-Pronged Attack', 'Destroy 2 monsters you control
 });
 
 // ---- Effect monsters ----
-monster('armed_ninja', 'Armed Ninja', 1, 300, 300, 'Warrior', 'EARTH', {
-  speed: 1, trigger: 'flip',
-  targets: (H, s) => faceUpOf(H, s, 'spell'),
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
-}, 'FLIP: Target 1 face-up Spell Card on the field; destroy it.');
-monster('reaper_of_the_cards', 'Reaper of the Cards', 5, 1380, 1930, 'Fiend', 'DARK', {
-  speed: 1, trigger: 'flip',
-  targets: (H, s) => faceUpOf(H, s, 'trap'),
-  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
-}, 'FLIP: Target 1 face-up Trap Card on the field; destroy it.');
+monster('armed_ninja', 'Armed Ninja', 1, 300, 300, 'Warrior', 'EARTH', fx({ trigger: 'flip', target: { who: 'both', kind: 'spell', faceUp: true }, do: 'destroy' }), 'FLIP: Target 1 face-up Spell Card on the field; destroy it.');
+monster('reaper_of_the_cards', 'Reaper of the Cards', 5, 1380, 1930, 'Fiend', 'DARK', fx({ trigger: 'flip', target: { who: 'both', kind: 'trap', faceUp: true }, do: 'destroy' }), 'FLIP: Target 1 face-up Trap Card on the field; destroy it.');
 monster('exodia_the_forbidden_one', 'Exodia the Forbidden One', 3, 1000, 1000, 'Spellcaster', 'DARK');
 CARDS.exodia_the_forbidden_one.text = 'If you have this card and "Right Leg", "Left Leg", "Right Arm" and "Left Arm of the Forbidden One" in your hand, you win the Duel.';
 
