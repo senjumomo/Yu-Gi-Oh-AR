@@ -13,7 +13,7 @@ import { fx } from './duel_fx.js';
 export const CARDS = {};
 
 function monster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', effect = null, text = '', tuner = false) {
-  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr, tuner: tuner || !!effect?.tuner, ...(effect ? { effect, text } : {}) };
+  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr, tuner: tuner || !!effect?.tuner, ...(effect ? { effect } : {}), ...(text ? { text } : {}) };
 }
 function spell(id, name, sub, text, effect) {
   CARDS[id] = { id, name, kind: 'spell', sub, text, effect };
@@ -25,7 +25,7 @@ function fusionMonster(id, name, level, atk, def, type = 'Warrior', attr = 'EART
   CARDS[id] = { id, name, kind: 'monster', sub: 'fusion', level, atk, def, type, attr, materials, ...(effect ? { effect, text } : {}) };
 }
 function ritualMonster(id, name, level, atk, def, type = 'Dragon', attr = 'DARK', effect = null, text = '') {
-  CARDS[id] = { id, name, kind: 'monster', sub: 'ritual', level, atk, def, type, attr, ...(effect ? { effect, text } : {}) };
+  CARDS[id] = { id, name, kind: 'monster', sub: 'ritual', level, atk, def, type, attr, ...(effect ? { effect } : {}), ...(text ? { text } : {}) };
 }
 function synchroMonster(id, name, level, atk, def, type = 'Dragon', attr = 'LIGHT', synchroReq = null, effect = null, text = '') {
   CARDS[id] = { id, name, kind: 'monster', sub: 'synchro', level, atk, def, type, attr, ...(synchroReq ? { synchroReq } : {}), ...(effect ? { effect, text } : {}) };
@@ -938,6 +938,178 @@ spell('shield_and_sword', 'Shield & Sword', 'normal', 'Switch the original ATK a
   monster('thunder_dragon', 'Thunder Dragon', 5, 1600, 1500, 'Thunder', 'LIGHT', e, 'You can discard this card; add up to 2 "Thunder Dragon" from your Deck to your hand.');
 }
 
+// ================================================== Magic Ruler (MRL) ==================================================
+// ---- Spells ----
+spell('ookazi', 'Ookazi', 'normal', 'Inflict 800 damage to your opponent.', fx({ burn: 800 }));
+{
+  const e = fx({ draw: 1 }); const base = e.resolve;
+  e.resolve = (H, s, link) => { base(H, s, link); H.heal(s, 1 - link.ctrl, 1000); };
+  spell('upstart_goblin', 'Upstart Goblin', 'normal', 'Draw 1 card, then your opponent gains 1000 LP.', e);
+}
+spell('giant_trunade', 'Giant Trunade', 'normal', 'Return all Spell and Trap Cards on the field to the hand.', fx({ all: { who: 'both', kind: 'spelltrap' }, do: 'toHand' }));
+spell('eternal_rest', 'Eternal Rest', 'normal', 'Destroy all monsters equipped with Equip Cards.', {
+  speed: 1,
+  canActivate: (H, s) => [0, 1].some((p) => H.spellTraps(s, p).some((c) => c.equippedTo != null)),
+  resolve: (H, s) => { const ids = new Set(); for (const p of [0, 1]) for (const c of H.spellTraps(s, p)) if (c.equippedTo != null) ids.add(c.equippedTo); for (const u of ids) H.destroy(s, u); },
+});
+spell('final_destiny', 'Final Destiny', 'normal', 'Discard 5 cards from your hand. Destroy all cards on the field.', {
+  speed: 1,
+  canActivate: (H, s, ctrl, self) => s.players[ctrl].hand.filter((u) => u !== self.uid).length >= 5,
+  resolve: (H, s, link) => H.ask(s, { player: link.ctrl, kind: 'hand', options: s.players[link.ctrl].hand, count: 5, stage: 'discard', link }),
+  stages: { discard: (H, s, link, picked) => {
+    picked.forEach((u) => H.discard(s, u));
+    for (const p of [0, 1]) { for (const c of H.monsters(s, p)) H.destroy(s, c.uid); for (const c of H.spellTraps(s, p)) if (c.uid !== link.uid) H.destroy(s, c.uid); }
+  } },
+});
+spell('rush_recklessly', 'Rush Recklessly', 'quick', 'Target 1 face-up monster on the field; it gains 700 ATK until the end of this turn.', fx({ speed: 2, target: { who: 'both', faceUp: true }, temp: { atk: 700 } }));
+spell('the_reliable_guardian', 'The Reliable Guardian', 'quick', "Increase 1 face-up monster's DEF by 700 points until the end of this turn.", fx({ speed: 2, target: { who: 'both', faceUp: true }, temp: { def: 700 } }));
+trap('snake_fang', 'Snake Fang', "Decrease 1 selected monster's DEF by 500 points during the turn this card is activated.", fx({ speed: 2, target: { who: 'both', faceUp: true }, temp: { def: -500 } }));
+trap('eatgaboon', 'Eatgaboon', 'If the ATK of a monster summoned by your opponent (excluding Special Summon) is 500 points or less, the monster is destroyed.', fx({ speed: 2, when: { opp: 'summon', maxAtk: 500 }, summoned: 'destroy' }));
+trap('house_of_adhesive_tape', 'House of Adhesive Tape', 'If the DEF of a monster summoned by your opponent (excluding Special Summon) is 500 points or less, the monster is destroyed.', fx({ speed: 2, when: { opp: 'summon', maxDef: 500 }, summoned: 'destroy' }));
+spell('black_pendant', 'Black Pendant', 'equip', 'The equipped monster gains 500 ATK. When this card is sent from the field to the Graveyard: Inflict 500 damage to your opponent.', fx({ equip: { atk: 500 } }));
+CARDS.black_pendant.effect2 = fx({ trigger: 'sentToGy', burn: 500 });
+spell('horn_of_the_unicorn', 'Horn of the Unicorn', 'equip', 'The equipped monster gains 700 ATK and DEF. When this card is sent from the field to the Graveyard: Return it to the top of the Deck.', fx({ equip: { atk: 700, def: 700 } }));
+CARDS.horn_of_the_unicorn.effect2 = { ...fx({ trigger: 'sentToGy' }), resolve: (H, s, link) => { H.toDeckTop(s, link.uid); } };
+{
+  const e = fx({ equip: {} });
+  e.equipMod = (H, s, t, q) => { const base = CARDS[t.id].atk || 0, mine = s.players[q.ctrl].lp, theirs = s.players[1 - q.ctrl].lp; return mine < theirs ? { atk: base } : mine > theirs ? { atk: -Math.floor(base / 2) } : null; };
+  spell('megamorph', 'Megamorph', 'equip', "While your LP is lower than your opponent's, the equipped monster's ATK becomes double its original ATK. While your LP is higher, the equipped monster's ATK becomes half its original ATK.", e);
+}
+{
+  const e = fx({ speed: 2, stays: true, target: { who: 'opp', faceUp: true } });
+  e.resolve = (H, s, link) => { const t = s.cards[link.target], c = s.cards[link.uid]; if (t && t.loc === 'mz' && c.loc === 'sz') { t.bound = true; c.boundTo = t.uid; } };
+  trap('spellbinding_circle', 'Spellbinding Circle', 'Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its battle position. When that monster is destroyed, destroy this card.', e);
+  CARDS.spellbinding_circle.sub = 'continuous';
+}
+spell('toll', 'Toll', 'continuous', 'Each player must pay 500 Life Points to declare an attack.', {
+  speed: 1, stays: true, canActivate: () => true, resolve: () => {},
+  attackTax: { canPay: (H, s, p) => s.players[p].lp > 500, pay: (H, s, p) => H.damage(s, p, 500) },
+});
+spell('gravekeepers_servant', "Gravekeeper's Servant", 'continuous', 'Your opponent must send 1 card from the top of their Deck to the Graveyard to declare an attack.', {
+  speed: 1, stays: true, canActivate: () => true, resolve: () => {},
+  attackTax: { canPay: (H, s, p, f) => p === f.ctrl || s.players[p].deck.length > 0, pay: (H, s, p, f) => { if (p !== f.ctrl && s.players[p].deck.length) H.sendToGy(s, s.players[p].deck[s.players[p].deck.length - 1], 'mill'); } },
+});
+spell('messenger_of_peace', 'Messenger of Peace', 'continuous', 'Monsters with 1500 or more ATK cannot declare an attack. Once per turn, during your Standby Phase, pay 100 LP or destroy this card.', {
+  speed: 1, stays: true, canActivate: () => true, resolve: () => {}, noAttackAtk: 1500,
+  standby: (H, s, c, p) => { if (p !== c.ctrl) return; if (s.players[p].lp > 100) H.damage(s, p, 100); else H.destroy(s, c.uid); },
+});
+for (const [id, name, attr] of [['gaia_power', 'Gaia Power', 'EARTH'], ['luminous_spark', 'Luminous Spark', 'LIGHT'], ['molten_destruction', 'Molten Destruction', 'FIRE'], ['mystic_plasma_zone', 'Mystic Plasma Zone', 'DARK'], ['rising_air_current', 'Rising Air Current', 'WIND'], ['umiiruka', 'Umiiruka', 'WATER']]) {
+  spell(id, name, 'field', `All ${attr} monsters gain 500 ATK and lose 400 DEF.`, fx({ fieldMod: { attr, atk: 500, def: -400 } }));
+}
+spell('chorus_of_sanctuary', 'Chorus of Sanctuary', 'field', 'Increase the DEF of all Defense Position monsters by 500 points.', fx({ fieldMod: { pos: 'def', def: 500 } }));
+{
+  const e = fx({ cost: { lp: 1000 } }); const was = e.canActivate;
+  e.canActivate = (H, s, ctrl, self, ev) => was(H, s, ctrl, self, ev) && s.players[1 - ctrl].hand.length > 0;
+  e.resolve = (H, s, link) => H.ask(s, { player: link.ctrl, kind: 'oppHand', options: s.players[1 - link.ctrl].hand, stage: 'pick', link });
+  e.stages = { pick: (H, s, link, picked) => { if (picked[0] != null) H.discard(s, picked[0]); } };
+  spell('confiscation', 'Confiscation', 'normal', "Pay 1000 Life Points. Look at your opponent's hand, select 1 card in it and discard that card.", e);
+}
+{
+  const e = fx({ cost: { lp: 1000 } }); const was = e.canActivate;
+  e.canActivate = (H, s, ctrl, self, ev) => was(H, s, ctrl, self, ev) && s.players[1 - ctrl].hand.length > 0;
+  e.resolve = (H, s, link) => { H.discardRandom(s, 1 - link.ctrl); if (s.players[1 - link.ctrl].hand.length) H.ask(s, { player: link.ctrl, kind: 'oppHand', options: s.players[1 - link.ctrl].hand, stage: 'pick', link }); };
+  e.stages = { pick: (H, s, link, picked) => { if (picked[0] != null) H.discard(s, picked[0]); } };
+  spell('delinquent_duo', 'Delinquent Duo', 'normal', 'Pay 1000 LP; your opponent discards 1 random card, and if they have any other cards in their hand, discard 1 more card of their choice.', e);
+}
+{
+  const e = fx({}); const was = e.canActivate;
+  e.canActivate = (H, s, ctrl, self, ev) => was(H, s, ctrl, self, ev) && s.players[1 - ctrl].hand.length > 0;
+  e.resolve = (H, s, link) => H.ask(s, { player: link.ctrl, kind: 'oppHand', options: s.players[1 - link.ctrl].hand, stage: 'pick', link });
+  e.stages = { pick: (H, s, link, picked) => { if (picked[0] != null) { H.toDeckTop(s, picked[0]); H.shuffleDeck(s, 1 - link.ctrl); } } };
+  spell('the_forceful_sentry', 'The Forceful Sentry', 'normal', "Look at your opponent's hand. Select 1 card among them and return it to his/her Deck. The Deck is then shuffled.", e);
+}
+// ---- Monsters ----
+monster('banisher_of_the_light', 'Banisher of the Light', 3, 100, 2000, 'Fairy', 'LIGHT', { banishGy: true }, 'Any card sent to the Graveyard is banished instead.');
+monster('boar_soldier', 'Boar Soldier', 4, 2000, 500, 'Beast-Warrior', 'EARTH', {
+  speed: 1, trigger: 'summoned', canActivate: (H, s, ctrl, self, ev) => !!ev && ev.how === 'normal' && ev.uid === self.uid, resolve: (H, s, link) => H.destroy(s, link.uid),
+  selfAtk: (H, s, c) => (H.monsters(s, 1 - c.ctrl).length ? -1000 : 0),
+}, 'If this card is Normal Summoned, destroy this card. If your opponent controls 1 or more monsters, decrease the ATK of this card by 1000 points.');
+monster('ameba', 'Ameba', 1, 300, 350, 'Aqua', 'WATER', { controlShift: (H, s, c, from, to) => H.damage(s, to, 2000) }, "When the control of this face-up card on the field shifts to your opponent, inflict 2000 points of damage to your opponent's Life Points. This effect can only be used once as long as this card remains face-up on the field.");
+monster('griggle', 'Griggle', 1, 350, 300, 'Plant', 'EARTH', { controlShift: (H, s, c, from) => H.heal(s, from, 3000) }, 'When the control of this face-up card on the field shifts to your opponent, increase your Life Points by 3000 points. This effect can only be used once as long as this card remains face-up on the field.');
+{
+  const e = fx({ oncePerTurn: true });
+  e.resolve = (H, s, link) => { const c = s.cards[link.uid]; if (c.loc !== 'mz') return; const up = CARDS[c.id].atk; c.atkMod = (c.atkMod || 0) + up; c.tempAtk = (c.tempAtk || 0) + up; c.doomTurn = s.turn; };
+  monster('karate_man', 'Karate Man', 3, 1000, 1000, 'Warrior', 'EARTH', e, 'You can double the original ATK of this card once per turn. If you used this effect, destroy this card during the End Phase.');
+}
+monster('flash_assailant', 'Flash Assailant', 4, 2000, 2000, 'Fiend', 'DARK', { selfAtk: (H, s, c) => -400 * s.players[c.ctrl].hand.length, selfDef: (H, s, c) => -400 * s.players[c.ctrl].hand.length }, 'Decrease the ATK and DEF of this card by 400 points for each card in your hand.');
+monster('maha_vailo', 'Maha Vailo', 4, 1550, 1400, 'Spellcaster', 'LIGHT', { selfAtk: (H, s, c) => 500 * [0, 1].reduce((n, p) => n + H.spellTraps(s, p).filter((q) => q.equippedTo === c.uid).length, 0) }, 'This card gains 500 ATK for each Equip Card equipped to this card.');
+monster('dark_zebra', 'Dark Zebra', 4, 1800, 400, 'Beast', 'EARTH', { standby: (H, s, c, p) => { if (p === c.ctrl && H.monsters(s, p).length === 1 && H.setPosition(s, c.uid, 'def')) c.posChanged = true; } }, 'If this is the only Monster Card in your control during your Standby Phase, it is changed to Defense Position. You cannot change the position of this card during the same turn.');
+for (const [id, name, lv, atk, def, type, attr] of [['flying_kamakiri_1', 'Flying Kamakiri #1', 4, 1400, 900, 'Insect', 'WIND'], ['giant_rat', 'Giant Rat', 4, 1400, 1450, 'Beast', 'EARTH'], ['mother_grizzly', 'Mother Grizzly', 4, 1400, 1000, 'Beast-Warrior', 'WATER'],
+  ['mystic_tomato', 'Mystic Tomato', 4, 1400, 1100, 'Plant', 'DARK'], ['shining_angel', 'Shining Angel', 4, 1400, 800, 'Fairy', 'LIGHT'], ['ufo_turtle', 'UFO Turtle', 4, 1400, 1200, 'Machine', 'FIRE']]) {
+  monster(id, name, lv, atk, def, type, attr, fx({ trigger: 'sentToGy', onlyBattle: true, fromDeck: { attr, maxAtk: 1500 } }),
+    `When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 ${attr} monster with 1500 or less ATK from your Deck, in face-up Attack Position.`);
+}
+{
+  const e = fx({ trigger: 'sentToGy', onlyBattle: true });
+  e.resolve = (H, s, link) => { H.damage(s, 1 - link.ctrl, 500); for (const u of [...s.players[link.ctrl].deck]) if (s.cards[u].id === 'giant_germ' && H.freeMZ(s, link.ctrl) > 0) H.specialSummon(s, u, link.ctrl, 'atk'); };
+  monster('giant_germ', 'Giant Germ', 2, 1000, 100, 'Fiend', 'DARK', e, 'When this card is destroyed by battle and sent to the Graveyard: Inflict 500 damage to your opponent, then you can Special Summon any number of "Giant Germs" from your Deck in face-up Attack Position.');
+}
+{
+  const e = fx({ trigger: 'sentToGy', onlyBattle: true });
+  e.resolve = (H, s, link) => { H.heal(s, link.ctrl, 1000); for (const u of [...s.players[link.ctrl].deck]) if (s.cards[u].id === 'nimble_momonga' && H.freeMZ(s, link.ctrl) > 0) H.specialSummon(s, u, link.ctrl, 'def'); };
+  monster('nimble_momonga', 'Nimble Momonga', 2, 1000, 100, 'Beast', 'EARTH', e, 'When this card is destroyed by battle and sent to the Graveyard: Gain 1000 Life Points, then you can Special Summon any number of "Nimble Momongas" from your Deck in face-down Defense Position.');
+}
+monster('hiros_shadow_scout', "Hiro's Shadow Scout", 2, 650, 500, 'Fiend', 'DARK', {
+  speed: 1, trigger: 'flip', canActivate: () => true,
+  resolve: (H, s, link) => { const opp = 1 - link.ctrl, before = new Set(s.players[opp].hand); H.draw(s, opp, 3); for (const u of [...s.players[opp].hand]) if (!before.has(u) && H.def(s.cards[u]).kind === 'spell') H.discard(s, u); },
+}, 'FLIP: Your opponent draws 3 cards. Both players look at the cards. If there are any Spell Cards among them, discard all those Spell Card(s) to the Graveyard.');
+monster('invader_of_the_throne', 'Invader of the Throne', 4, 1350, 1700, 'Warrior', 'EARTH', {
+  ...fx({ trigger: 'flip', target: { who: 'opp' } }),
+  canActivate: (H, s, ctrl) => s.phase !== 'battle' && H.monsters(s, 1 - ctrl).length > 0,
+  resolve: (H, s, link) => { H.swapControl(s, link.uid, link.target); },
+}, "FLIP: Select 1 monster on your opponent's side of the field and switch control of it with this card. This effect cannot be activated during the Battle Phase.");
+monster('cyber_jar', 'Cyber Jar', 3, 900, 900, 'Rock', 'DARK', {
+  speed: 1, trigger: 'flip', canActivate: () => true,
+  resolve: (H, s, link) => {
+    for (const p of [0, 1]) for (const c of H.monsters(s, p)) H.destroy(s, c.uid);
+    for (const p of [link.ctrl, 1 - link.ctrl]) {
+      const top = s.players[p].deck.slice(-5).reverse();
+      for (const u of top) {
+        const d = H.def(s.cards[u]);
+        if (d.kind === 'monster' && d.level <= 4 && H.freeMZ(s, p) > 0) H.specialSummon(s, u, p, 'atk'); else H.deckToHand(s, u);
+      }
+    }
+  },
+}, 'FLIP: Destroy all monsters on the field, then both players reveal the top 5 cards from their Decks, then Special Summon all revealed Level 4 or lower monsters in face-up Attack Position or face-down Defense Position, also add any remaining cards to their hand. (If either player has less than 5 cards in their Deck, reveal as many as possible.)');
+// ---- Ritual Monsters and Spells ----
+ritualMonster('hungry_burger', 'Hungry Burger', 6, 2000, 1850, 'Warrior', 'DARK', null, 'This monster can only be Ritual Summoned with the Ritual Spell Card, "Hamburger Recipe". You must also Tribute monsters whose total Level Stars equal 6 or more from the field or your hand.');
+ritualMonster('performance_of_sword', 'Performance of Sword', 6, 1950, 1850, 'Warrior', 'EARTH', null, 'This monster can only be Ritual Summoned with the Ritual Spell Card, "Commencement Dance". You must also Tribute monsters whose total Level Stars equal 6 or more from the field or your hand.');
+ritualMonster('crab_turtle', 'Crab Turtle', 8, 2550, 2500, 'Aqua', 'WATER', null, 'This monster can only be Ritual Summoned with the Ritual Spell Card, "Turtle Oath". You must also offer monsters whose total Level Stars equal 8 or more as a Tribute from the field or your hand.');
+for (const [id, name, rid, text] of [['hamburger_recipe', 'Hamburger Recipe', 'hungry_burger', 'This card is used to Ritual Summon "Hungry Burger". You must also Tribute monsters whose total Level Stars equal 6 or more from the field or your hand.'],
+  ['commencement_dance', 'Commencement Dance', 'performance_of_sword', 'This card is used to Ritual Summon "Performance of Sword". You must also Tribute monsters whose total Level Stars equal 6 or more from the field or your hand.'],
+  ['turtle_oath', 'Turtle Oath', 'crab_turtle', 'This card is used to Ritual Summon "Crab Turtle". You must also offer monsters whose total Level Stars equal 8 or more as a Tribute from the field or your hand.']]) {
+  const target = (H, s, ctrl) => s.players[ctrl].hand.filter((u) => s.cards[u].id === rid);
+  const ok = (H, s, ctrl, u) => { const pool = H.availableRitualTributes(s, ctrl, false, [u]); return H.findRitualTributeCombo(s.cards, pool, H.def(s.cards[u]).level, false, H.freeMZ(s, ctrl) > 0) != null; };
+  spell(id, name, 'ritual', text, {
+    speed: 1,
+    canActivate: (H, s, ctrl) => target(H, s, ctrl).some((u) => ok(H, s, ctrl, u)),
+    resolve: (H, s, link) => {
+      const u = target(H, s, link.ctrl).find((x) => ok(H, s, link.ctrl, x));
+      if (u == null) return;
+      link.ritualUid = u; link.pickedTributes = []; link.reqLevel = H.def(s.cards[u]).level;
+      const pool = H.availableRitualTributes(s, link.ctrl, false, [u]), opts = H.getValidNextRitualTributes(s.cards, pool, link.reqLevel, [], false, H.freeMZ(s, link.ctrl) > 0);
+      if (opts.length) H.ask(s, { player: link.ctrl, kind: 'tribute', options: opts, count: 1, stage: 'pickTribute', link });
+    },
+    stages: {
+      pickTribute: (H, s, link, picked) => {
+        link.pickedTributes.push(picked[0]);
+        const sum = link.pickedTributes.reduce((n, x) => n + (H.def(s.cards[x])?.level || 0), 0);
+        if (sum >= link.reqLevel) { H.ritualSummon(s, link.ritualUid, link.ctrl, link.pickedTributes); return; }
+        const pool = H.availableRitualTributes(s, link.ctrl, false, [link.ritualUid]), opts = H.getValidNextRitualTributes(s.cards, pool, link.reqLevel, link.pickedTributes, false, H.freeMZ(s, link.ctrl) > 0);
+        if (opts.length) H.ask(s, { player: link.ctrl, kind: 'tribute', options: opts, count: 1, stage: 'pickTribute', link });
+      },
+    },
+  });
+}
+const searcher = (id, name, lv, atk, def, type, attr, what, pred) => {
+  const e = { speed: 1, trigger: 'summoned', canActivate: (H, s, ctrl, self, ev) => !!ev && ev.uid === self.uid && ev.how !== 'special' && s.players[ctrl].deck.some((u) => pred(H.def(s.cards[u]))),
+    resolve: (H, s, link) => { const opts = s.players[link.ctrl].deck.filter((u) => pred(H.def(s.cards[u]))); H.ask(s, { player: link.ctrl, kind: 'deck', options: opts, stage: 'add', link }); },
+    stages: { add: (H, s, link, picked) => { if (picked[0] != null) H.searchToHand(s, picked[0]); } } };
+  monster(id, name, lv, atk, def, type, attr, e, `When this card is Normal or Flip Summoned: You can add 1 ${what} from your Deck to your hand.`);
+};
+searcher('senju_of_the_thousand_hands', 'Senju of the Thousand Hands', 4, 1400, 1000, 'Fairy', 'LIGHT', 'Ritual Monster', (d) => d.sub === 'ritual');
+searcher('sonic_bird', 'Sonic Bird', 4, 1400, 1000, 'Winged Beast', 'WIND', 'Ritual Spell', (d) => d.kind === 'spell' && d.sub === 'ritual');
+
 const META = {
  "celtic_guardian": {
   "ygo": 91152256,
@@ -1427,6 +1599,22 @@ Object.assign(META, {
   crass_clown: { ygo: 93889755, rarity: 'Short Print' }, dream_clown: { ygo: 13215230, rarity: 'Short Print' }, tainted_wisdom: { ygo: 28725004, rarity: 'Common' },
   the_little_swordsman_of_aile: { ygo: 25109950, rarity: 'Common' }, the_immortal_of_thunder: { ygo: 84926738, rarity: 'Common' }, shield_and_sword: { ygo: 52097679, rarity: 'Rare' }, thunder_dragon: { ygo: 31786629, rarity: 'Short Print' },
   lava_battleguard: { ygo: 20394040, rarity: 'Common' }, swamp_battleguard: { ygo: 40453765, rarity: 'Common' }, muka_muka: { ygo: 46657337, rarity: 'Rare' }, shadow_ghoul: { ygo: 30778711, rarity: 'Rare' },
+});
+Object.assign(META, {
+  ookazi: { ygo: 19523799, rarity: 'Common' }, upstart_goblin: { ygo: 70368879, rarity: 'Common' }, giant_trunade: { ygo: 42703248, rarity: 'Super Rare' }, eternal_rest: { ygo: 95051344, rarity: 'Super Short Print' },
+  final_destiny: { ygo: 18591904, rarity: 'Common' }, rush_recklessly: { ygo: 70046172, rarity: 'Rare' }, the_reliable_guardian: { ygo: 16430187, rarity: 'Common' }, snake_fang: { ygo: 596051, rarity: 'Common' },
+  eatgaboon: { ygo: 42578427, rarity: 'Common' }, house_of_adhesive_tape: { ygo: 15083728, rarity: 'Common' }, black_pendant: { ygo: 65169794, rarity: 'Super Rare' }, horn_of_the_unicorn: { ygo: 64047146, rarity: 'Rare' },
+  megamorph: { ygo: 22046459, rarity: 'Ultra Rare' }, spellbinding_circle: { ygo: 18807109, rarity: 'Ultra Rare' }, toll: { ygo: 82003859, rarity: 'Super Short Print' }, gravekeepers_servant: { ygo: 16762927, rarity: 'Short Print' },
+  messenger_of_peace: { ygo: 44656491, rarity: 'Super Rare' }, gaia_power: { ygo: 56594520, rarity: 'Short Print' }, luminous_spark: { ygo: 81777047, rarity: 'Short Print' }, molten_destruction: { ygo: 19384334, rarity: 'Short Print' },
+  mystic_plasma_zone: { ygo: 18161786, rarity: 'Common' }, rising_air_current: { ygo: 45778932, rarity: 'Short Print' }, umiiruka: { ygo: 82999629, rarity: 'Short Print' }, chorus_of_sanctuary: { ygo: 81380218, rarity: 'Common' },
+  confiscation: { ygo: 17375316, rarity: 'Super Rare' }, delinquent_duo: { ygo: 44763025, rarity: 'Ultra Rare' }, the_forceful_sentry: { ygo: 42829885, rarity: 'Ultra Rare' },
+  banisher_of_the_light: { ygo: 61528025, rarity: 'Super Rare' }, boar_soldier: { ygo: 21340051, rarity: 'Common' }, ameba: { ygo: 95174353, rarity: 'Rare' }, griggle: { ygo: 95744531, rarity: 'Common' }, karate_man: { ygo: 23289281, rarity: 'Rare' },
+  flash_assailant: { ygo: 96890582, rarity: 'Common' }, maha_vailo: { ygo: 93013676, rarity: 'Super Rare' }, dark_zebra: { ygo: 59784896, rarity: 'Common' },
+  flying_kamakiri_1: { ygo: 84834865, rarity: 'Rare' }, giant_rat: { ygo: 97017120, rarity: 'Rare' }, mother_grizzly: { ygo: 57839750, rarity: 'Rare' }, mystic_tomato: { ygo: 83011278, rarity: 'Rare' }, shining_angel: { ygo: 95956346, rarity: 'Rare' }, ufo_turtle: { ygo: 60806437, rarity: 'Rare' },
+  giant_germ: { ygo: 95178994, rarity: 'Rare' }, nimble_momonga: { ygo: 22567609, rarity: 'Rare' }, hiros_shadow_scout: { ygo: 81863068, rarity: 'Rare' }, invader_of_the_throne: { ygo: 3056267, rarity: 'Super Rare' }, cyber_jar: { ygo: 34124316, rarity: 'Rare' },
+  hungry_burger: { ygo: 30243636, rarity: 'Common' }, performance_of_sword: { ygo: 4849037, rarity: 'Common' }, crab_turtle: { ygo: 91782219, rarity: 'Common' },
+  hamburger_recipe: { ygo: 80811661, rarity: 'Common' }, commencement_dance: { ygo: 43417563, rarity: 'Common' }, turtle_oath: { ygo: 76806714, rarity: 'Common' },
+  senju_of_the_thousand_hands: { ygo: 23401839, rarity: 'Rare' }, sonic_bird: { ygo: 57617178, rarity: 'Common' },
 });
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
 

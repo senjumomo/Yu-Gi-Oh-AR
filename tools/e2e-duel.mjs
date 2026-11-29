@@ -450,6 +450,33 @@ for (let i = 0; i < 40; i++) { if (await h.hook(() => __packvr.duel.debug.holdin
 ok(await h.hook((u) => __packvr.duel.debug.s.cards[u].optTurn != null, bd), "T. Barrel Dragon's effect was used (coin tosses played out)");
 ok((await h.hook(() => __packvr.duel.drift)) === 0, "T. the scene did not drift from the engine");
 
+// U. Magic Ruler: look at their hand and discard a card (Confiscation); a Ritual Summon by tapping the Tributes (Hamburger Recipe)
+await scenario("54");
+const raigU = await place(1, "raigeki", "hand");
+const fangU = await place(1, "silver_fang", "hand");
+const confU = await place(0, "confiscation", "hand");
+await h.sleep(500);
+await clickCard(confU); await clickBtn("Activate");
+for (let i = 0; i < 60 && !(await h.hook(() => !!__packvr.duel.debug.ui.viewer)); i++) { if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue"); await h.sleep(300); }
+await h.sleep(300);
+ok(!!(await where.viewerCard(raigU)), "U. Confiscation shows their hand to pick from");
+await click(await where.viewerCard(raigU), "their Raigeki");
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "gy", raigU, "the discard", 30000);
+ok((await locOf(fangU)) === "hand" && (await h.hook(() => __packvr.duel.debug.s.players[0].lp)) === 7000, "U. the chosen card is discarded, the other stays, and 1000 LP were paid");
+await scenario("55");
+const hbU = await place(0, "hungry_burger", "hand");
+const hrU = await place(0, "hamburger_recipe", "hand");
+const skU = await place(0, "summoned_skull", "mz", { faceUp: true, summonTurn: 0 });
+await h.sleep(500);
+await clickCard(hrU); await clickBtn("Activate");
+for (let i = 0; i < 40 && !(await h.hook(() => __packvr.duel.debug.s.choice)); i++) { if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue"); await h.sleep(300); }
+ok((await h.hook(() => __packvr.duel.debug.s.choice?.kind)) === "tribute", "U. Hamburger Recipe asks for the Tributes");
+for (let i = 0; i < 60 && !(await h.hook(() => __packvr.duel.debug.pending().awaiting && !__packvr.duel.debug.holding && __packvr.duel.debug.ui.mode?.kind === "choice")); i++) { if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue"); await h.sleep(300); }
+await clickCard(skU);
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", hbU, "Hungry Burger on the field", 30000);
+ok((await locOf(skU)) === "gy", "U. tapping the Tribute completes the Ritual Summon");
+ok((await h.hook(() => __packvr.duel.drift)) === 0, "U. the scene did not drift from the engine");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

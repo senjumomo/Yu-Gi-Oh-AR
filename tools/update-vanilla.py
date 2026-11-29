@@ -8,7 +8,7 @@ loaded while you play and never stored here):
 Run it when new cards come out:  python3 tools/update-vanilla.py"""
 import json, pathlib, subprocess
 
-SETS = {"LOB": "Legend of Blue Eyes White Dragon", "MRD": "Metal Raiders"}
+SETS = {"LOB": "Legend of Blue Eyes White Dragon", "MRD": "Metal Raiders", "MRL": "Magic Ruler"}
 
 raw = subprocess.run(["curl", "-s", "-A", "CardBinder/2.0 (Android)", "https://db.ygoprodeck.com/api/v7/cardinfo.php"], capture_output=True, check=True).stdout
 cards = json.loads(raw)["data"]

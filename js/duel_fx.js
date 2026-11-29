@@ -13,6 +13,11 @@
 //   burn n | heal n | draw n          damage the opponent / gain Life Points / draw cards
 //   oppDraw n | oppDiscardRandom n     the opponent draws / discards at random
 //   shuffle: true                      shuffle your Deck
+//   when { opp: 'summon', maxAtk: n, maxDef: n }   a Summon Trap that checks the summoned monster's ATK (at most) or DEF (at most)
+//   temp { atk, def }                  with a monster target: change its ATK/DEF until the End Phase (Rush Recklessly, Snake Fang...)
+//   fieldMod { attr, atk, def } | { pos, def }   a Field Spell that changes ATK/DEF of every monster of an Attribute (or in a position)
+//   equip { atk, def } without a type  equips to any of your face-up monsters
+//   fromDeck { attr, maxAtk }          (with trigger 'sentToGy', onlyBattle: true) Special Summon one such monster from your Deck
 //   trigger 'toAtk' | 'toDef'          when this card is changed from Defense to Attack / from Attack to face-up Defense Position
 //   trigger 'battleDamage'             when this monster (or a monster you control, for a Continuous Trap's second effect) inflicts Battle Damage
 //   a selector can say where: 'gy' (a card in a Graveyard; with do: 'toHand' it is added to its owner's hand)
@@ -99,17 +104,24 @@ export function fx(spec) {
     if (w && w.opp === 'summon') {
       const c = ev && ev.kind === 'summoned' && s.cards[ev.uid];
       if (!c || c.loc !== 'mz' || c.ctrl === ctrl || H.atk(c) < (w.minAtk || 0)) return false;
+      if (w.maxAtk != null && H.atk(c) > w.maxAtk) return false;
+      if (w.maxDef != null && H.dfn(c) > w.maxDef) return false;
     }
     if (sel && !spec.trigger && !pool(H, s, ctrl, self, spec.target ? { ...sel, isTarget: true } : sel).length) return false;
     if (spec.draw && s.players[ctrl].deck.length < spec.draw) return false;
     if (spec.oppDraw && s.players[1 - ctrl].deck.length < spec.oppDraw) return false;
-    if (spec.equip && !H.monsters(s, ctrl).some((c) => c.faceUp && H.def(c).type === spec.equip.type)) return false;
+    if (spec.equip && !H.monsters(s, ctrl).some((c) => c.faceUp && (!spec.equip.type || H.def(c).type === spec.equip.type))) return false;
     return true;
   };
 
   if (spec.equip) {
     const q = spec.equip;
-    e.targets = (H, s, ctrl) => H.monsters(s, ctrl).filter((c) => c.faceUp && H.def(c).type === q.type).map((c) => c.uid);
+    e.targets = (H, s, ctrl) => H.monsters(s, ctrl).filter((c) => c.faceUp && (!q.type || H.def(c).type === q.type)).map((c) => c.uid);
+  }
+  if (spec.fieldMod) {
+    const q = spec.fieldMod;
+    e.stays = true;
+    e.fieldMod = (d, c) => ((q.attr ? d.attr === q.attr : true) && (q.pos ? c.pos === q.pos : true) && d.kind === 'monster' ? { atk: q.atk || 0, def: q.def || 0 } : null);
   }
   if (spec.field) {
     const { up = [], down = [] } = spec.field;
@@ -117,6 +129,8 @@ export function fx(spec) {
     e.field = (d) => (d.kind !== 'monster' ? 0 : (up.includes(d.type) ? 200 : 0) - (down.includes(d.type) ? 200 : 0));
   }
 
+  if (spec.fromDeck) e.stages = { summon: (H, s, link, picked) => { if (picked[0] != null) H.specialSummon(s, picked[0], link.ctrl, 'atk'); } };
+  if (spec.onlyBattle) { const was = e.canActivate; e.canActivate = (H, s, ctrl, self, ev) => !!ev && ev.reason === 'battle' && was(H, s, ctrl, self, ev); }
   e.resolve = (H, s, link) => {
     const ctrl = link.ctrl, self = s.cards[link.uid];
     if (spec.counter) {
@@ -133,8 +147,13 @@ export function fx(spec) {
     if (spec.oppDraw) H.draw(s, 1 - ctrl, spec.oppDraw);
     if (spec.shuffle) H.shuffleDeck(s, ctrl);
     for (let i = 0; i < (spec.oppDiscardRandom || 0); i++) H.discardRandom(s, 1 - ctrl);
-    if (spec.equip) H.equip(s, link.uid, link.target, spec.equip.atk, spec.equip.def);
-    if (spec.field) for (const c of H.spellTraps(s, ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);
+    if (spec.equip) H.equip(s, link.uid, link.target, spec.equip.atk || 0, spec.equip.def || 0);
+    if (spec.field || spec.fieldMod) for (const c of H.spellTraps(s, ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);
+    if (spec.temp && spec.target) { const c = s.cards[link.target]; if (c && c.loc === 'mz') { if (spec.temp.atk) { c.atkMod = (c.atkMod || 0) + spec.temp.atk; c.tempAtk = (c.tempAtk || 0) + spec.temp.atk; } if (spec.temp.def) { c.defMod = (c.defMod || 0) + spec.temp.def; c.tempDef = (c.tempDef || 0) + spec.temp.def; } } }
+    if (spec.fromDeck) {
+      const q = spec.fromDeck, opts = s.players[ctrl].deck.filter((u) => { const d = H.def(s.cards[u]); return d.kind === 'monster' && d.sub !== 'fusion' && (!q.attr || d.attr === q.attr) && d.atk <= q.maxAtk; });
+      if (opts.length && H.freeMZ(s, ctrl) > 0) H.ask(s, { player: ctrl, kind: 'deck', options: opts, stage: 'summon', link });
+    }
     if (spec.attack && s.flow && s.flow.kind === 'attack') {
       const f = s.flow, a = s.cards[f.atk];
       if (spec.attack === 'negate' || spec.attack === 'negateEnd' || spec.attack === 'reflect') f.negated = true;

@@ -187,10 +187,28 @@ const MRD_DECKS = [
     'Block Attack': 2, 'Tribute to the Doomed': 2, 'Share the Pain': 2, 'Heavy Storm': 1,
     'Mirror Force': 1, 'Change of Heart': 1, 'Tremendous Fire': 2 } },
 ];
-/** The Metal Raiders decks (by card name), skipping a card the duel does not have. */
+const MRL_DECKS = [
+  { id: 'mrl:ritual', name: 'MRL: Ritual Feast', tag: 'Magic Ruler: Senju and Sonic Bird fetch the Rituals, Hungry Burger and Crab Turtle feast.', hero: 'Hungry Burger', cards: {
+    'Hungry Burger': 2, 'Hamburger Recipe': 3, 'Performance of Sword': 2, 'Commencement Dance': 2, 'Crab Turtle': 1, 'Turtle Oath': 1, 'Senju of the Thousand Hands': 3, 'Sonic Bird': 3,
+    'Guardian of the Throne Room': 3, 'Whiptail Crow': 3, 'Man-Eating Treasure Chest': 2, 'Neo the Magic Swordsman': 3, 'High Tide Gyojin': 2, 'Hitotsu-Me Giant': 2,
+    'Giant Trunade': 1, 'Confiscation': 1, 'Rush Recklessly': 2, 'Black Pendant': 2, 'Horn of the Unicorn': 2 } },
+  { id: 'mrl:field', name: 'MRL: Field Day', tag: 'Magic Ruler: Field Spells by Attribute, and monsters that call a friend when they fall.', hero: 'Mystic Tomato', cards: {
+    'Umiiruka': 2, 'Mystic Plasma Zone': 2, 'Gaia Power': 2, 'Rising Air Current': 1, 'Giant Rat': 3, 'Mystic Tomato': 3, 'Mother Grizzly': 3, 'Shining Angel': 2, 'UFO Turtle': 2, 'Flying Kamakiri #1': 2,
+    'Maha Vailo': 3, 'Black Pendant': 3, 'Horn of the Unicorn': 2, 'Fire Kraken': 2, 'High Tide Gyojin': 2, 'Red Archery Girl': 2, 'Ookazi': 2, 'Snake Fang': 2 } },
+  { id: 'mrl:lock', name: 'MRL: Lockdown', tag: 'Magic Ruler: take their hand apart, tax every attack, and bind what is left.', hero: 'Banisher of the Light', cards: {
+    'Banisher of the Light': 3, 'Spellbinding Circle': 3, 'Toll': 2, "Gravekeeper's Servant": 2, 'Messenger of Peace': 3, 'Confiscation': 3, 'Delinquent Duo': 2, 'The Forceful Sentry': 2, 'Eatgaboon': 1, 'House of Adhesive Tape': 1, 'Cyber Jar': 1, 'Pale Beast': 2,
+    'Labyrinth Wall': 3, 'Sand Stone': 2, 'Queen Bird': 3, 'Metal Fish': 2, 'One-Eyed Shield Dragon': 2, 'Giant Turtle Who Feeds on Flames': 3 } },
+  { id: 'mrl:chaos', name: 'MRL: Chaos Jar', tag: 'Magic Ruler: flip, burn, swap and wipe the field, then watch what comes out of the jar.', hero: 'Cyber Jar', cards: {
+    'Cyber Jar': 3, "Hiro's Shadow Scout": 3, 'Invader of the Throne': 3, 'Karate Man': 3, 'Boar Soldier': 2, 'Flash Assailant': 3, 'Ameba': 2, 'Giant Germ': 3, 'Nimble Momonga': 3, 'Dark Zebra': 2,
+    'Ookazi': 3, 'Upstart Goblin': 2, 'Final Destiny': 1, 'Giant Trunade': 2, 'Eternal Rest': 1, 'Megamorph': 2, 'Rush Recklessly': 2 } },
+];
+/** The Metal Raiders and Magic Ruler decks (by card name), skipping a card the duel does not have. */
 function mrdDecks() {
+  return [...setDecks(MRD_DECKS), ...setDecks(MRL_DECKS)];
+}
+function setDecks(list) {
   const byName = new Map(cardsList().map((c) => [c.name, c.id]));
-  return MRD_DECKS.map((d) => {
+  return list.map((d) => {
     const keys = [], extraKeys = [];
     for (const [name, n] of Object.entries(d.cards)) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) keys.push(k); }
     for (const [name, n] of Object.entries(d.extra || {})) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) extraKeys.push(k); }

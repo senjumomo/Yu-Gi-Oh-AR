@@ -922,6 +922,13 @@ export function createDuelScene(env) {
         say(`${dc.def.name} returns to ${ev.owner === 0 ? "your" : "the opponent's"} hand`);
         await sleep(0.55); break;
       }
+      case "toDeck": {
+        const dc = dcs.get(ev.uid);
+        flash(cardPos(dc), 0xaad8ff, 0.16, 0.45); sfx("whoosh", 0.45, 0.9);
+        vMove(ev.uid, "deck", -1, { faceUp: false }); retarget();
+        say(`${dc.def.name} goes back on top of ${ev.owner === 0 ? "your" : "the opponent's"} Deck`);
+        await sleep(0.5); break;
+      }
       case "toExtra": {
         const dc = dcs.get(ev.uid);
         flash(cardPos(dc), 0xdf88ff, 0.18, 0.5); sfx("whoosh", 0.5, 1.3);
@@ -1067,7 +1074,8 @@ export function createDuelScene(env) {
     if (m && m.kind === "choice") {
       const ch = m.choice, src = ch.uid != null ? dcs.get(ch.uid)?.def.name : "", left = ch.count - ch.picked.length;
       if (ch.kind === "hand") return [`${src}: discard ${left} card${left === 1 ? "" : "s"}`, "Tap a card in your hand"];
-      if (ch.kind === "deck") return [`${src}: pick a card from your Deck`, "It is added to your hand"];
+      if (ch.kind === "deck") return [`${src}: pick a card from your Deck`, "Tap a card in the list"];
+      if (ch.kind === "oppHand") return [`${src}: choose a card from their hand`, "Tap a card in the list"];
       if (ch.kind === "gy") return [`${src}: banish ${left === 1 ? "a monster" : left + " monsters"} from their Graveyard`, "Tap a card in the list"];
       if (ch.kind === "board") return [`${src}: choose ${left} monster${left === 1 ? "" : "s"}`, "Tap a highlighted monster"];
       if (m.options.length && m.options.every((u) => s.cards[u].loc === "gy")) return [`${src}: choose a card from your Graveyard`, "Tap a card in the list"];
@@ -1102,6 +1110,7 @@ export function createDuelScene(env) {
       ui.sel = null;
       ui.mode = { kind: "choice", choice: ch, options: ch.options.filter((u) => !ch.picked.includes(u)) };
       if (ch.kind === "deck" && !ui.viewer) openViewer(0, 0, ui.mode.options, "Your Deck");
+      if (ch.kind === "oppHand" && !ui.viewer) openViewer(1, 0, ui.mode.options, "Opponent's hand");
       if (ch.kind === "gy" && !ui.viewer) openViewer(1, 0, ui.mode.options, "Opponent's Graveyard");
       if (ch.kind === "target" && ui.mode.options.length && ui.mode.options.every((u) => s.cards[u].loc === "gy") && !ui.viewer) openViewer(s.cards[ui.mode.options[0]].owner, 0, ui.mode.options, "Your Graveyard");
     } else if (ui.mode?.kind === "choice") ui.mode = null;

@@ -66,7 +66,8 @@ export function chooseAction(s) {
       if (id === 'stop_defense' && s.phase === 'main1' && s.turn > 1 && myMons.some((m) => m.faceUp && m.pos === 'atk' && atk(m) > dfn(s.cards[a.target]))) return a;
       if (id === 'swords_of_revealing_light' && oppMons.length && oppMons.reduce((m, c) => Math.max(m, seenAtk(c)), 0) >= myMons.reduce((m, c) => Math.max(m, atk(c)), 0)) return a;
       if (def(s.cards[a.uid]).sub === 'field') {                                  // a Terrain card: only if it helps us more than them
-        const f = def(s.cards[a.uid]).effect.field;
+        const ef = def(s.cards[a.uid]).effect;
+        const f = ef.field || ((d) => { const r = ef.fieldMod && ef.fieldMod(d, { pos: 'atk' }); return r ? (r.atk || 0) + (r.def || 0) / 2 : 0; });
         const net = (list) => list.reduce((n, c) => n + f(def(c)), 0);
         if (net(myMons) - net(oppMons) > 0) return a;
       }
@@ -215,6 +216,7 @@ const seenAtk = (c) => (c.faceUp ? atk(c) : 1500);
 function chooseChoice(s, p, acts) {
   const ch = s.choice;
   const by = (score) => [...acts].sort((a, b) => score(s.cards[b.uid]) - score(s.cards[a.uid]))[0];
+  if (ch.kind === 'oppHand') return by((c) => cardValue(s, c.uid));                      // take the best card out of their hand
   if (ch.kind === 'hand') return by((c) => -cardValue(s, c.uid));                         // discard the least useful
   if (ch.kind === 'deck') return by((c) => def(c).atk - (def(c).level > 4 ? 900 : 0));     // search for the best monster we can summon
   if (ch.kind === 'extra') return by((c) => def(c).atk || 0);                             // summon strongest Fusion Monster

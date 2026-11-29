@@ -61,7 +61,8 @@ function refreshFields(s) {
     if (c) c.fMod = c.faceUp ? fields.reduce((n, f) => n + (f(CARDS[c.id]) || 0), 0) : 0;
   }
   // Monsters' own effects: ATK auras by Attribute (Bladefly...: ATK only) and ATK/DEF that follow the board (Muka Muka, Shadow Ghoul...)
-  const auras = [], boosts = [];
+  const auras = [], boosts = [], fieldMods = [];
+  for (const p of [0, 1]) for (const u of s.players[p].sz) { const c = u != null && s.cards[u]; if (c && c.faceUp && CARDS[c.id].effect && CARDS[c.id].effect.fieldMod) fieldMods.push(CARDS[c.id].effect.fieldMod); }
   for (const p of [0, 1]) for (const u of s.players[p].mz) {
     const c = u != null && s.cards[u];
     if (!c || !c.faceUp || !CARDS[c.id].effect) continue;
@@ -76,8 +77,15 @@ function refreshFields(s) {
     if (!c.faceUp) continue;
     for (const a of auras) c.aMod += (a.up === d.attr ? (a.atk || 500) : 0) - (a.down === d.attr ? (a.dn || 400) : 0);
     for (const b of boosts) if (b.type === d.type) { c.aMod += b.atk || 0; c.sDef += b.def || 0; }
+    for (const f of fieldMods) { const r = f(d, c); if (r) { c.aMod += r.atk || 0; c.sDef += r.def || 0; } }
     if (e && e.selfAtk) c.aMod += e.selfAtk(H, s, c) || 0;
     if (e && e.selfDef) c.sDef += e.selfDef(H, s, c) || 0;
+  }
+  for (const p of [0, 1]) for (const u of s.players[p].sz) {                // Equip Cards whose bonus follows the game (Megamorph)
+    const q = u != null && s.cards[u];
+    if (!q || !q.faceUp || q.equippedTo == null || !CARDS[q.id].effect?.equipMod) continue;
+    const t = s.cards[q.equippedTo];
+    if (t && t.loc === 'mz') { const r = CARDS[q.id].effect.equipMod(H, s, t, q); if (r) { t.aMod += r.atk || 0; t.sDef += r.def || 0; } }
   }
 }
 /** Is a face-up Spell/Trap on the field whose effect has this flag (a lock like "cannot attack")? [test] gets the effect and its card. */
@@ -90,9 +98,13 @@ function detach(s, c) {
     if (t && t.loc === 'mz') { t.atkMod = (t.atkMod || 0) - (c.eqAtk || 0); t.defMod = (t.defMod || 0) - (c.eqDef || 0); }
     c.equippedTo = null;
   }
+  if (c.loc === 'sz' && c.boundTo != null) { const t = s.cards[c.boundTo]; if (t) t.bound = false; c.boundTo = null; }   // Spellbinding Circle leaving frees its monster
+  if (c.loc === 'mz') {                                        // a monster leaving: Spellbinding Circle on it goes too
+    for (const p of [0, 1]) for (const u of s.players[p].sz) if (u != null && s.cards[u].boundTo === c.uid) { s.cards[u].boundTo = null; sendToGy(s, u, 'bound'); }
+  }
   if (c.loc === 'mz') {                                        // a monster leaving: its Equip Cards go too
     for (const p of [0, 1]) for (const u of s.players[p].sz) if (u != null && s.cards[u].equippedTo === c.uid) { s.cards[u].equippedTo = null; sendToGy(s, u, 'equip'); }
-    c.atkMod = 0; c.defMod = 0; c.fMod = 0; c.usedOnce = false; c.optTurn = null; c.castle = 0; c.pk = 0; c.doomTurn = null; c.noAttackTurn = null; c.tempAtk = 0; c.swapped = false;
+    c.atkMod = 0; c.defMod = 0; c.fMod = 0; c.usedOnce = false; c.optTurn = null; c.castle = 0; c.pk = 0; c.doomTurn = null; c.noAttackTurn = null; c.tempAtk = 0; c.tempDef = 0; c.swapped = false; c.bound = false; c.controlUsed = false;
   }
   const own = s.players[c.owner];
   const ctl = s.players[c.ctrl];
@@ -118,6 +130,7 @@ function attach(s, c, loc, zone, ctrl) {
 }
 function sendToGy(s, uid, reason) {
   const c = s.cards[uid];
+  if (reason !== 'discardCost' && [0, 1].some((q) => monsters(s, q).some((m) => m.faceUp && CARDS[m.id].effect && CARDS[m.id].effect.banishGy))) { banish(s, uid); return; }   // Banisher of the Light
   const from = c.loc;
   const ctrl = c.ctrl;
   const zone = c.zone;
@@ -128,13 +141,13 @@ function sendToGy(s, uid, reason) {
   c.sentTurn = s.turn;
   emit(s, { t: 'toGy', uid, owner: c.owner, from, ctrl, zone, reason });
   const e = def(c).effect;
-  if (from === 'mz' && [e, def(c).effect2].some((x) => x && x.trigger === 'sentToGy')) s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner });
+  if ((from === 'mz' || from === 'sz') && [e, def(c).effect2].some((x) => x && x.trigger === 'sentToGy')) s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner, reason });
 }
 export function discard(s, uid) { sendToGy(s, uid, 'discard'); }
 /** A monster goes back to its owner's hand (or Extra Deck for Fusion Monsters). */
 export function toHand(s, uid) {
   const c = s.cards[uid];
-  if (!c || c.loc !== 'mz') return false;
+  if (!c || (c.loc !== 'mz' && c.loc !== 'sz')) return false;
   const from = c.loc, ctrl = c.ctrl;
   detach(s, c);
   if (def(c).sub === 'fusion' || def(c).sub === 'synchro') {
@@ -148,9 +161,18 @@ export function toHand(s, uid) {
   }
   return true;
 }
+/** Put a card on top of its owner's Deck (Horn of the Unicorn...). */
+export function toDeckTop(s, uid) {
+  const c = s.cards[uid];
+  if (!c || c.loc === 'deck') return false;
+  const from = c.loc;
+  detach(s, c); attach(s, c, 'deck'); c.faceUp = false; c.pos = 'atk';
+  emit(s, { t: 'toDeck', uid, owner: c.owner, from });
+  return true;
+}
 export function banish(s, uid) {
   const c = s.cards[uid];
-  if (!c || (c.loc !== 'mz' && c.loc !== 'sz' && c.loc !== 'gy')) return false;
+  if (!c || (c.loc !== 'mz' && c.loc !== 'sz' && c.loc !== 'gy' && c.loc !== 'hand' && c.loc !== 'deck')) return false;
   const from = c.loc, ctrl = c.ctrl, zone = c.zone;
   detach(s, c); attach(s, c, 'banish');
   c.faceUp = true;
@@ -189,14 +211,30 @@ export function equip(s, equipUid, targetUid, atkMod, defMod) {
   return true;
 }
 /** Take control of [uid] (an opponent's monster) until the End Phase. */
-export function takeControl(s, uid, p) {
+export function takeControl(s, uid, p, permanent = false) {
   const c = s.cards[uid];
   if (!c || c.loc !== 'mz' || c.ctrl === p) return false;
   const z = freeIdx(s.players[p].mz);
   if (z < 0) return false;
+  const from = c.ctrl;
   s.players[c.ctrl].mz[c.zone] = null; s.players[p].mz[z] = uid; c.ctrl = p; c.zone = z;
-  s.returns.push(uid);
+  if (!permanent) s.returns.push(uid);
   emit(s, { t: 'control', uid, p, zone: z });
+  const e = def(c).effect;
+  if (c.faceUp && e && e.controlShift && !c.controlUsed) { c.controlUsed = true; e.controlShift(H, s, c, from, p); }   // Ameba, Griggle
+  return true;
+}
+/** Switch control of two monsters (Invader of the Throne). */
+export function swapControl(s, a, b) {
+  const ca = s.cards[a], cb = s.cards[b];
+  if (!ca || !cb || ca.loc !== 'mz' || cb.loc !== 'mz' || ca.ctrl === cb.ctrl) return false;
+  const pa = ca.ctrl, pb = cb.ctrl, za = ca.zone, zb = cb.zone;
+  s.players[pa].mz[za] = null; s.players[pb].mz[zb] = null;
+  s.players[pb].mz[zb] = a; s.players[pa].mz[za] = b;
+  ca.ctrl = pb; ca.zone = zb; cb.ctrl = pa; cb.zone = za;
+  emit(s, { t: 'control', uid: a, p: pb, zone: zb });
+  emit(s, { t: 'control', uid: b, p: pa, zone: za });
+  for (const [c, from, to] of [[ca, pa, pb], [cb, pb, pa]]) { const e = def(c).effect; if (c.faceUp && e && e.controlShift && !c.controlUsed) { c.controlUsed = true; e.controlShift(H, s, c, from, to); } }
   return true;
 }
 function giveBack(s) {
@@ -236,6 +274,14 @@ export function discardRandom(s, p) {
   const hand = s.players[p].hand;
   if (!hand.length) return false;
   discard(s, hand[Math.floor(rand(s) * hand.length)]);
+  return true;
+}
+/** Add a card from the Deck to the hand without shuffling (Cyber Jar). */
+export function deckToHand(s, uid) {
+  const c = s.cards[uid];
+  if (!c || c.loc !== 'deck') return false;
+  detach(s, c); attach(s, c, 'hand');
+  emit(s, { t: 'search', uid, p: c.owner });
   return true;
 }
 export function searchToHand(s, uid) {
@@ -627,7 +673,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, discardRandom, gyToHand, rand, coin, shuffleDeck, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, discardRandom, gyToHand, toDeckTop, deckToHand, rand, coin, shuffleDeck, toHand, banish, equip, takeControl, swapControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -673,6 +719,7 @@ function startTurn(s) {
   s.phase = 'standby';
   emit(s, { t: 'phase', phase: 'standby', p });
   for (const c of monsters(s, p)) if (c.faceUp && def(c).effect?.standby) def(c).effect.standby(H, s, c, p);
+  for (const c of spellTraps(s, p)) if (c.faceUp && def(c).effect?.standby) def(c).effect.standby(H, s, c, p);
   s.phase = 'main1';
   emit(s, { t: 'phase', phase: 'main1', p });
 }
@@ -786,7 +833,7 @@ export function legalActions(s) {
     }
     for (const c of spellTraps(s, p)) if (!c.faceUp) out.push(...activationsFor(s, p, c, null, 1));
     for (const c of monsters(s, p)) {
-      if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn && !locks(s, 'lockPos', (e) => e.lockPos(def(c)))) out.push({ type: 'changePos', uid: c.uid });
+      if (c.faceUp && !c.attacked && !c.posChanged && !c.bound && c.summonTurn !== s.turn && !locks(s, 'lockPos', (e) => e.lockPos(def(c)))) out.push({ type: 'changePos', uid: c.uid });
       if (!c.faceUp && c.setTurn < s.turn && !c.posChanged) out.push({ type: 'flipSummon', uid: c.uid });
       if (c.faceUp) out.push(...activationsFor(s, p, c, null, 1));
     }
@@ -818,7 +865,8 @@ export function legalActions(s) {
   if (s.phase === 'battle' && s.turn > 1 && !locks(s, 'noAttack', (e, c) => c.ctrl !== p)) {
     const targets = monsters(s, other(p));
     for (const c of monsters(s, p)) {
-      if (!c.faceUp || c.pos !== 'atk' || c.attacked || c.noAttackTurn === s.turn) continue;
+      if (!c.faceUp || c.pos !== 'atk' || c.attacked || c.noAttackTurn === s.turn || c.bound || c.cantAttackTurn === s.turn) continue;
+      if (attackBlocked(s, p, c)) continue;
       const d = def(c);
       if (d.effect?.attackCost && s.players[p].lp <= d.effect.attackCost) continue;
       const isAttackAll = !!d.effect?.attackAll;
@@ -841,6 +889,19 @@ export function legalActions(s) {
   return out;
 }
 
+/** Continuous Spell/Trap rules about attacking: bans by ATK (Messenger of Peace) and costs (Toll, Gravekeeper's Servant). */
+function attackBlocked(s, p, c) {
+  for (const q of [0, 1]) for (const f of spellTraps(s, q)) {
+    const e = f.faceUp && def(f).effect;
+    if (!e) continue;
+    if (e.noAttackAtk && atk(c) >= e.noAttackAtk) return true;
+    if (e.attackTax && !e.attackTax.canPay(H, s, p, f)) return true;
+  }
+  return false;
+}
+function payAttackTaxes(s, p) {
+  for (const q of [0, 1]) for (const f of spellTraps(s, q)) { const e = f.faceUp && def(f).effect; if (e && e.attackTax) e.attackTax.pay(H, s, p, f); }
+}
 const keyOf = (a) => JSON.stringify({ ...a, zone: undefined });
 
 // ---- applying an action -------------------------------------------------------------------------------------------
@@ -865,7 +926,7 @@ export function apply(s, action) {
       if (action.type === 'summon') {
         c.faceUp = true; c.pos = 'atk'; c.setTurn = -1;
         emit(s, { t: 'summon', kind: (action.tributes || []).length ? 'tribute' : 'normal', uid: c.uid, p, zone: z, pos: 'atk', tributes: action.tributes || [] });
-        openTrigger(s, { kind: 'summoned', uid: c.uid });
+        openTrigger(s, { kind: 'summoned', uid: c.uid, how: 'normal' });
       } else {
         c.faceUp = false; c.pos = 'def'; c.setTurn = s.turn;
         emit(s, { t: 'set', uid: c.uid, p, zone: z, tributes: action.tributes || [] });
@@ -877,7 +938,7 @@ export function apply(s, action) {
       c.faceUp = true; c.pos = 'atk'; c.posChanged = true;
       emit(s, { t: 'flip', uid: c.uid, p, kind: 'flipSummon' });
       queueFlip(s, c);
-      openTrigger(s, { kind: 'summoned', uid: c.uid });
+      openTrigger(s, { kind: 'summoned', uid: c.uid, how: 'flip' });
       break;
     }
     case 'specialFromHand': {
@@ -965,7 +1026,7 @@ function endTurn(s) {
   s.phase = 'end';
   emit(s, { t: 'phase', phase: 'end', p });
   giveBack(s);                                                   // monsters taken "until the End Phase" go home
-  for (const q of [0, 1]) for (const c of monsters(s, q)) { c.swapped = false; if (c.doomTurn === s.turn) H.destroy(s, c.uid); }
+  for (const q of [0, 1]) for (const c of monsters(s, q)) { c.swapped = false; if (c.tempAtk) { c.atkMod -= c.tempAtk; c.tempAtk = 0; } if (c.tempDef) { c.defMod -= c.tempDef; c.tempDef = 0; } if (c.doomTurn === s.turn) H.destroy(s, c.uid); }
   for (const q of [0, 1]) {
     for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
     for (const c of monsters(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
@@ -981,17 +1042,17 @@ function endTurn(s) {
 }
 function nextTurn(s) { startTurn(s); }
 
-function queueSummonTrigger(s, uid) {
+function queueSummonTrigger(s, uid, how = 'special') {
   const c = s.cards[uid];
   const e = def(c)?.effect;
   if (e && e.trigger === 'summoned' && !s.triggers.some((t) => t.uid === uid && t.kind === 'summoned')) {
-    s.triggers.push({ uid: c.uid, kind: 'summoned', ctrl: c.ctrl });
+    s.triggers.push({ uid: c.uid, kind: 'summoned', ctrl: c.ctrl, how });
   }
 }
 
 // Open a response window for the opponent (the turn player has implicitly passed).
 function openTrigger(s, trigger) {
-  if (trigger && trigger.kind === 'summoned') queueSummonTrigger(s, trigger.uid);
+  if (trigger && trigger.kind === 'summoned') queueSummonTrigger(s, trigger.uid, trigger.how);
   s.prio = { player: other(s.turnPlayer), passes: 1, trigger };
 }
 
@@ -1034,6 +1095,7 @@ function declareAttack(s, p, atkUid, tgtUid) {
   } else if (a.attacksDone >= maxAttacks) {
     a.attacked = true;
   }
+  payAttackTaxes(s, p);
   if (d.effect?.onDeclare) d.effect.onDeclare(H, s, a);                                   // Jirai Gumo
   if (d.effect?.attackCost) damage(s, p, d.effect.attackCost);                         // Dark Elf: 1000 LP to attack
   const tgtCard = tgtUid != null && s.cards[tgtUid];
@@ -1110,7 +1172,7 @@ function startTrigger(s) {
   const eff = (d.effect && d.effect.trigger === t.kind) ? d.effect : (d.effect2 && d.effect2.trigger === t.kind) ? d.effect2 : null;
   if (!eff) return;
   t.idx = eff === d.effect2 && eff !== d.effect ? 1 : 0;
-  if (eff.canActivate && !eff.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid })) return;
+  if (eff.canActivate && !eff.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid, reason: t.reason, how: t.how })) return;
   if (eff.targets) {
     const opts = eff.targets(H, s, t.ctrl, c).filter((u) => {
       const tc = s.cards[u];
