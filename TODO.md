@@ -51,6 +51,7 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 ### 2. Engine features the later sets need (one at a time, each with tests; coordinate before touching `duel_engine.js`)
 - [x] **Extra Deck + Fusion Summon** (Polymerization and all 25 Fusion Monsters from Legend of Blue Eyes & Metal Raiders): a 15-card Extra Deck per player, a zone on the mat, Fusion Summon from hand/field using the listed materials, deck builder & validation support, YDK #extra import/export.
 - [x] **Ritual Summon** (Chaos Form, Blue-Eyes Chaos MAX Dragon, Blue-Eyes Chaos Dragon): Main Deck ritual monsters (cannot Normal Summon/Set), ritual tribute combination solver, hand/field tribute & GY banish, indestructible & target immunity flags, double piercing damage.
+- [x] **Synchro Summon & Tuner Monsters** (The White Stone of Legend, Sage with Eyes of Blue, Azure-Eyes Silver Dragon, Blue-Eyes Spirit Dragon): Extra Deck Synchro Monsters, Tuner monster classification, Level matching combo solver, field-to-GY materials, summoned trigger queueing, monster ignition activations, Dragon protection aura.
 - **Counter Traps / spell speed 3**, **Continuous Spell/Trap** effects that trigger each turn, **once-per-turn** limits, monster **Quick effects** and **Ignition effects** (activate from the field in Main Phase).
 - **Special Summon from hand/Deck conditions**, **Gemini/Spirit/Union** monsters, **Toon**.
 - **Damage Step / battle timing** (currently simplified: no responses between damage calculation and the end of battle).
@@ -155,3 +156,49 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
   - Other Task 2 items (Counter Traps, Continuous Spell/Trap triggers, Ritual Summon, etc.) are slated for subsequent tasks.
 - **What could not be tested**:
   - Real VR headset pass-through and physical finger poke on Extra Deck pile.
+
+### Task 4: Ritual Summon Engine Feature (branch `gemini/features`)
+- **Rules Engine (`js/duel_engine.js`)**:
+  - `ritualSummon(...)`, `availableRitualTributes(...)`, `findRitualTributeCombo(...)`, `getValidNextRitualTributes(...)`.
+  - Disallowed Normal Summon and Normal Set for `sub === 'ritual'`.
+  - Target immunity (`targetImmune`) and indestructible (`indestructible`) passive flags in engine.
+  - Double piercing battle damage in `damageCalc`.
+- **Cards & META (`js/duel_cards.js`)**:
+  - `ritualMonster(...)` helper.
+  - Scripted `chaos_form`, `blue_eyes_chaos_max_dragon`, `blue_eyes_chaos_dragon`.
+  - Registered META entries for all ritual cards with authentic YGOPRODeck IDs.
+- **Visuals & AI**:
+  - Dark blue/cerulean frame (`FRAME.ritual = ["#1b4d89", "#0f2b4c"]`).
+  - Blue particle ring and mystic summoning burst.
+  - AI Ritual Summoning valuation and logic.
+- **Deck & Tests**:
+  - `tests/ritual.test.mjs` (8 test cases).
+
+### Task 5: Synchro Summoning & Tuner Engine Feature (branch `gemini/features`)
+- **Rules Engine (`js/duel_engine.js`)**:
+  - `isTuner(card)` Tuner classification (`d.tuner` or `d.effect?.tuner`).
+  - `findSynchroCombos(cards, synchroUid, fieldMonsters)` exact Level summation matching 1 Tuner + 1+ non-Tuners satisfying card requirements.
+  - `synchroSummon(s, synchroUid, p, matUids, pos)` sending materials to GY and placing Synchro monster into MZ from Extra Deck.
+  - `toHand` bouncing Synchro monsters (`def(c).sub === 'synchro'`) back to Extra Deck.
+  - Summoned trigger queueing (`queueSummonTrigger` & `openTrigger`) for SEGOC summoned effects.
+  - Monster field activation support: `canStart` recognizes face-up monsters in MZ, `monsters(s, p)` in Main Phase generates activation actions, `responses` evaluates face-up MZ monsters.
+  - `hasDragonProtection(s, tc)` Dragon effect protection preventing targeting and effect destruction.
+  - Exposed `sendToGy` on engine helper table `H`.
+- **Cards & META (`js/duel_cards.js`)**:
+  - `synchroMonster(...)` helper.
+  - `monster(...)` updated to accept `tuner` parameter.
+  - Scripted `the_white_stone_of_legend`, `sage_with_eyes_of_blue`, `azure_eyes_silver_dragon`, `blue_eyes_spirit_dragon`.
+  - Registered META entries (`79814787`, `8240199`, `40908371`, `59822133`).
+- **Visuals & 3D Scene (`js/duel_art.js` & `js/duel_scene.js`)**:
+  - White/silver Synchro card frame (`FRAME.synchro = ["#f8f9fa", "#dcdde1"]`).
+  - Radiant silver/white particle burst on Synchro Summon.
+  - `pickVariant` extended to support `materials` for interactive Extra Deck summoning.
+  - Extra Deck pile tap opens Extra Deck viewer with Synchro Summon action buttons.
+- **AI & Deck Management (`js/duel_ai.js` & `js/decklib.js`)**:
+  - AI Main Phase Synchro Summoning priority and Tuner card evaluation.
+  - `validateDeck` allows Synchro monsters in Extra Deck (max 15).
+  - `buildThemeDeck` excludes Synchro monsters from Main Deck pools.
+  - Updated `sd:blue_eyes_destiny` decklist with Tuner and Synchro monsters.
+- **Tests**:
+  - `tests/synchro.test.mjs` (8 test cases, all 110 tests passing across entire repo).
+

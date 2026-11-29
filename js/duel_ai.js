@@ -24,6 +24,10 @@ export function chooseAction(s) {
   const oppUp = oppMons.filter((c) => c.faceUp);
 
   if (s.phase === 'main1' || s.phase === 'main2') {
+    // 0. Synchro Summon if possible
+    const synchros = acts.filter((x) => x.type === 'synchro');
+    if (synchros.length) return synchros.sort((a, b) => (def(s.cards[b.uid]).atk || 0) - (def(s.cards[a.uid]).atk || 0))[0];
+
     // 1. Spells worth playing
     for (const a of acts.filter((x) => x.type === 'activate')) {
       const id = nameOf(s, a.uid);
@@ -135,7 +139,7 @@ function cardValue(s, uid) {
   const c = s.cards[uid], d = def(c);
   if (d.kind === 'monster') return d.atk / 1000;
   const keep = { pot_of_greed: 5, polymerization: 4, chaos_form: 4, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, bottomless_trap_hole: 3, heavy_storm: 3,
-    change_of_heart: 5, graceful_charity: 4, legendary_sword: 1.5, dragon_treasure: 1.5 };
+    change_of_heart: 5, graceful_charity: 4, legendary_sword: 1.5, dragon_treasure: 1.5, sage_with_eyes_of_blue: 3.5, the_white_stone_of_legend: 3 };
   return keep[c.id] || 2;
 }
 

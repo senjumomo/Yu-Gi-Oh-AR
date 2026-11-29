@@ -12,8 +12,8 @@ import { fx } from './duel_fx.js';
 
 export const CARDS = {};
 
-function monster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', effect = null, text = '') {
-  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr, ...(effect ? { effect, text } : {}) };
+function monster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', effect = null, text = '', tuner = false) {
+  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr, tuner: tuner || !!effect?.tuner, ...(effect ? { effect, text } : {}) };
 }
 function spell(id, name, sub, text, effect) {
   CARDS[id] = { id, name, kind: 'spell', sub, text, effect };
@@ -26,6 +26,9 @@ function fusionMonster(id, name, level, atk, def, type = 'Warrior', attr = 'EART
 }
 function ritualMonster(id, name, level, atk, def, type = 'Dragon', attr = 'DARK', effect = null, text = '') {
   CARDS[id] = { id, name, kind: 'monster', sub: 'ritual', level, atk, def, type, attr, ...(effect ? { effect, text } : {}) };
+}
+function synchroMonster(id, name, level, atk, def, type = 'Dragon', attr = 'LIGHT', synchroReq = null, effect = null, text = '') {
+  CARDS[id] = { id, name, kind: 'monster', sub: 'synchro', level, atk, def, type, attr, ...(synchroReq ? { synchroReq } : {}), ...(effect ? { effect, text } : {}) };
 }
 
 // ---- Monsters (all vanilla: Normal Monsters only, no effects) -------------------------------------------------
@@ -485,6 +488,77 @@ ritualMonster('blue_eyes_chaos_dragon', 'Blue-Eyes Chaos Dragon', 8, 3000, 0, 'D
   indestructible: true,
 }, 'You can Ritual Summon this card with "Chaos Form". Must be Ritual Summoned. Cannot be destroyed by your opponent\'s card effects.');
 
+// ---- Tuners & Synchro Monsters --------------------------------------------------------------------------------
+monster('the_white_stone_of_legend', 'The White Stone of Legend', 1, 300, 250, 'Dragon', 'LIGHT', {
+  speed: 1, trigger: 'sentToGy', tuner: true,
+  resolve: (H, s, link) => {
+    const opts = s.players[link.ctrl].deck.filter((u) => {
+      const d = H.def(s.cards[u]);
+      return d && (d.id === 'blue_eyes_white_dragon' || d.name === 'Blue-Eyes White Dragon');
+    });
+    if (!opts.length) return;
+    H.ask(s, { player: link.ctrl, kind: 'deck', options: opts, stage: 'add', link });
+  },
+  stages: { add: (H, s, link, picked) => H.searchToHand(s, picked[0]) },
+}, 'If this card is sent to the Graveyard: Add 1 "Blue-Eyes White Dragon" from your Deck to your hand.', true);
+
+monster('sage_with_eyes_of_blue', 'Sage with Eyes of Blue', 1, 0, 1500, 'Spellcaster', 'LIGHT', {
+  speed: 1, trigger: 'summoned', tuner: true,
+  canActivate: (H, s, ctrl, self, ev) => ev && ev.kind === 'summoned' && ev.uid === self.uid,
+  resolve: (H, s, link) => {
+    const opts = s.players[link.ctrl].deck.filter((u) => {
+      const d = H.def(s.cards[u]);
+      return d && d.kind === 'monster' && d.level === 1 && d.attr === 'LIGHT' && (d.tuner || d.effect?.tuner) && d.id !== 'sage_with_eyes_of_blue';
+    });
+    if (!opts.length) return;
+    H.ask(s, { player: link.ctrl, kind: 'deck', options: opts, stage: 'add', link });
+  },
+  stages: { add: (H, s, link, picked) => H.searchToHand(s, picked[0]) },
+}, 'When this card is Normal Summoned: You can add 1 Level 1 LIGHT Tuner monster from your Deck to your hand, except "Sage with Eyes of Blue".', true);
+
+synchroMonster('azure_eyes_silver_dragon', 'Azure-Eyes Silver Dragon', 9, 2500, 3000, 'Dragon', 'LIGHT',
+  { tuner: 1, nonTuner: (d) => d && d.kind === 'monster' && (!d.effect || d.sub === 'normal') },
+  {
+    speed: 1, trigger: 'summoned',
+    canActivate: (H, s, ctrl, self, ev) => ev && ev.kind === 'summoned' && ev.uid === self.uid,
+    resolve: (H, s, link) => {
+      s.dragonProtection = s.dragonProtection || {};
+      s.dragonProtection[link.ctrl] = s.turn + 2;
+    },
+    standby: (H, s, c, p) => {
+      if (H.freeMZ(s, p) <= 0) return;
+      const opts = s.players[p].gy.filter((u) => {
+        const d = H.def(s.cards[u]);
+        return d && d.kind === 'monster' && (!d.effect || d.sub === 'normal');
+      });
+      if (opts.length) {
+        H.specialSummon(s, opts[0], p, 'def');
+      }
+    },
+  },
+  '1 Tuner + 1+ non-Tuner Normal Monsters. If this card is Special Summoned: Until the end of the next turn, neither player can target Dragon monsters you currently control with card effects, also they cannot be destroyed by card effects. Once per turn, during your Standby Phase: You can target 1 Normal Monster in your GY; Special Summon it.'
+);
+
+synchroMonster('blue_eyes_spirit_dragon', 'Blue-Eyes Spirit Dragon', 9, 2500, 3000, 'Dragon', 'LIGHT',
+  { tuner: 1, nonTuner: (d) => d && (d.name?.includes('Blue-Eyes') || d.id === 'blue_eyes_white_dragon') },
+  {
+    speed: 1,
+    canActivate: (H, s, ctrl, self) => self.loc === 'mz' && self.faceUp && s.players[ctrl].extra.some((u) => {
+      const d = H.def(s.cards[u]);
+      return d && d.sub === 'synchro' && d.attr === 'LIGHT' && d.type === 'Dragon' && d.id !== 'blue_eyes_spirit_dragon';
+    }),
+    resolve: (H, s, link) => {
+      H.sendToGy(s, link.uid, 'tribute');
+      const opts = s.players[link.ctrl].extra.filter((u) => {
+        const d = H.def(s.cards[u]);
+        return d && d.sub === 'synchro' && d.attr === 'LIGHT' && d.type === 'Dragon' && d.id !== 'blue_eyes_spirit_dragon';
+      });
+      if (opts.length) H.specialSummon(s, opts[0], link.ctrl, 'def');
+    },
+  },
+  '1 Tuner + 1+ non-Tuner "Blue-Eyes" monsters. Neither player can Special Summon 2 or more monsters at the same time. You can Tribute this Synchro Summoned card; Special Summon 1 LIGHT Dragon Synchro Monster from your Extra Deck in Defense Position, except "Blue-Eyes Spirit Dragon".'
+);
+
 // ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
 function deck(spec) {
   const out = [];
@@ -925,6 +999,22 @@ const META = {
  },
  "blue_eyes_chaos_dragon": {
   "ygo": 20654247,
+  "rarity": "Ultra Rare"
+ },
+ "the_white_stone_of_legend": {
+  "ygo": 79814787,
+  "rarity": "Common"
+ },
+ "sage_with_eyes_of_blue": {
+  "ygo": 8240199,
+  "rarity": "Ultra Rare"
+ },
+ "azure_eyes_silver_dragon": {
+  "ygo": 40908371,
+  "rarity": "Ultra Rare"
+ },
+ "blue_eyes_spirit_dragon": {
+  "ygo": 59822133,
   "rarity": "Ultra Rare"
  }
 };

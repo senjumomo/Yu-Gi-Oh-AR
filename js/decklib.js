@@ -53,12 +53,12 @@ export function validateDeck(keys, extra = []) {
   for (const k of keys) {
     if (!CARDS[k]) errors.push(`unknown card ${k}`);
     n[k] = (n[k] || 0) + 1;
-    if (CARDS[k]?.sub === 'fusion') errors.push(`${CARDS[k].name}: Fusion Monsters belong in the Extra Deck`);
+    if (CARDS[k]?.sub === 'fusion' || CARDS[k]?.sub === 'synchro') errors.push(`${CARDS[k].name}: Extra Deck monsters belong in the Extra Deck`);
   }
   for (const k of extra) {
     if (!CARDS[k]) errors.push(`unknown extra card ${k}`);
     n[k] = (n[k] || 0) + 1;
-    if (CARDS[k] && CARDS[k].sub !== 'fusion') errors.push(`${CARDS[k].name}: only Fusion Monsters belong in the Extra Deck`);
+    if (CARDS[k] && CARDS[k].sub !== 'fusion' && CARDS[k].sub !== 'synchro') errors.push(`${CARDS[k].name}: only Fusion Monsters and Synchro Monsters belong in the Extra Deck`);
   }
   if (keys.length < MIN_DECK) errors.push(`needs at least ${MIN_DECK} cards (has ${keys.length})`);
   if (keys.length > MAX_DECK) errors.push(`has more than ${MAX_DECK} cards (${keys.length})`);
@@ -103,7 +103,7 @@ const power = (c) => c.atk + c.def * 0.4 - (c.level >= 7 ? 500 : c.level >= 5 ? 
 
 /** A 40-card deck for [theme]: ~24 monsters of its types (the strongest per level band; effect monsters included) and 16 Spells/Traps. */
 export function buildThemeDeck(theme) {
-  const mons = cardsList().filter((c) => c.kind === 'monster' && c.sub !== 'fusion' && theme.types.includes(c.type)).sort((a, b) => power(b) - power(a));
+  const mons = cardsList().filter((c) => c.kind === 'monster' && c.sub !== 'fusion' && c.sub !== 'synchro' && theme.types.includes(c.type)).sort((a, b) => power(b) - power(a));
   const take = [], add = (c, n) => { for (let i = 0; i < n; i++) if (take.filter((k) => k === c.id).length < MAX_COPIES) take.push(c.id); };
   const heroCard = theme.hero && CARDS[keyForYgo(theme.hero)];
   if (heroCard && heroCard.kind === 'monster') add(heroCard, heroCard.level >= 7 ? 2 : 3);      // the deck's signature card is always in
@@ -119,7 +119,7 @@ export function buildThemeDeck(theme) {
   while (spells.length < 10) spells.push(['hinotama', 'dian_keto', 'fissure'].find((k) => !spells.includes(k)));
   const keys = [...take.slice(0, 24), ...spells.slice(0, 10), ...TRAPS].filter((k) => CARDS[k]);
   const heroKey = (heroCard && take.includes(heroCard.id) && heroCard.id) || take.slice().sort((a, b) => CARDS[b].atk - CARDS[a].atk)[0] || keys[0];     // (no signature card: the strongest one)
-  const extra = cardsList().filter((c) => c.sub === 'fusion' && theme.types.includes(c.type)).map((c) => c.id).slice(0, MAX_EXTRA);
+  const extra = cardsList().filter((c) => (c.sub === 'fusion' || c.sub === 'synchro') && theme.types.includes(c.type)).map((c) => c.id).slice(0, MAX_EXTRA);
   return { id: 'theme:' + theme.id, name: theme.name, tag: theme.tag, cards: sortDeck(keys), extra: sortDeck(extra), hero: heroKey, kind: 'preset' };
 }
 
@@ -200,13 +200,15 @@ function mrdDecks() {
 
 // ---- Structure Decks -----------------------------------------------------------------------------------------
 const STRUCTURE_DECKS = [
-  { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, ritual summon Chaos dragons, and fuse the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
-    'Blue-Eyes White Dragon': 3, 'Blue-Eyes Chaos MAX Dragon': 1, 'Blue-Eyes Chaos Dragon': 1, 'Summoned Skull': 2, 'Curse of Dragon': 1, 'Battle Steer': 2,
-    '7 Colored Fish': 2, 'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 2, 'Man-Eater Bug': 2,
+  { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, Synchro Summon, ritual summon Chaos dragons, and fuse the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
+    'Blue-Eyes White Dragon': 3, 'Blue-Eyes Chaos MAX Dragon': 1, 'Blue-Eyes Chaos Dragon': 1,
+    'The White Stone of Legend': 2, 'Sage with Eyes of Blue': 2,
+    'Summoned Skull': 2, 'Curse of Dragon': 1,
+    'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 2, 'Man-Eater Bug': 2,
     'Chaos Form': 2, 'Polymerization': 3, 'Dragon Treasure': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Graceful Charity': 1,
     'Raigeki': 1, 'Dark Hole': 1, 'Change of Heart': 1,
     'Mirror Force': 1, 'Trap Hole': 2, 'Magic Cylinder': 1, 'Bottomless Trap Hole': 1 }, extra: {
-    'Blue-Eyes Ultimate Dragon': 3 } },
+    'Azure-Eyes Silver Dragon': 1, 'Blue-Eyes Spirit Dragon': 1, 'Blue-Eyes Ultimate Dragon': 2 } },
 ];
 /** The Structure Decks (by card name), skipping a card the duel does not have. */
 function structureDecks() {

@@ -111,7 +111,7 @@ export function toHand(s, uid) {
   if (!c || c.loc !== 'mz') return false;
   const from = c.loc, ctrl = c.ctrl;
   detach(s, c);
-  if (def(c).sub === 'fusion') {
+  if (def(c).sub === 'fusion' || def(c).sub === 'synchro') {
     attach(s, c, 'extra');
     c.faceUp = false; c.pos = 'atk';
     emit(s, { t: 'toExtra', uid, owner: c.owner, from, ctrl });
@@ -192,11 +192,17 @@ export function searchToHand(s, uid) {
   shuffle(s, s.players[c.owner].deck);
   return true;
 }
+export function hasDragonProtection(s, c) {
+  if (!c || c.loc !== 'mz' || !c.faceUp) return false;
+  const d = def(c);
+  if (!d || d.type !== 'Dragon') return false;
+  return (s.dragonProtection && s.dragonProtection[c.ctrl] >= s.turn) || false;
+}
 export function destroy(s, uid) {
   const c = s.cards[uid];
   if (!c) return;
   const d = def(c);
-  if (c.faceUp && d.effect?.indestructible) return;
+  if (c.faceUp && (d.effect?.indestructible || hasDragonProtection(s, c))) return;
   if (c.loc === 'mz' || c.loc === 'sz') sendToGy(s, uid, 'destroy');
 }
 export function draw(s, p, n = 1) {
@@ -231,6 +237,7 @@ export function specialSummon(s, uid, p, pos = 'atk') {
   c.attacked = false;
   c.posChanged = false;
   emit(s, { t: 'summon', kind: 'special', uid, p, zone: z, pos, from });
+  queueSummonTrigger(s, uid);
   return true;
 }
 export function matMatches(cardDef, matName) {
@@ -472,6 +479,75 @@ export function ritualSummon(s, ritualUid, p, matUids, pos = 'atk') {
   return true;
 }
 
+export function isTuner(card) {
+  if (!card) return false;
+  const d = def(card);
+  return !!(d && (d.tuner || d.effect?.tuner));
+}
+
+export function findSynchroCombos(cards, synchroUid, fieldMonsters) {
+  const synchroCard = cards[synchroUid];
+  const synchroDef = def(synchroCard);
+  if (!synchroDef || synchroDef.sub !== 'synchro') return [];
+
+  const req = synchroDef.synchroReq || {};
+  const targetLevel = synchroDef.level;
+
+  const tuners = fieldMonsters.filter((c) => {
+    if (!c.faceUp || !isTuner(c)) return false;
+    if (typeof req.tuner === 'function' && !req.tuner(def(c), c)) return false;
+    return true;
+  });
+
+  const nonTuners = fieldMonsters.filter((c) => {
+    if (!c.faceUp || isTuner(c)) return false;
+    if (typeof req.nonTuner === 'function' && !req.nonTuner(def(c), c)) return false;
+    return true;
+  });
+
+  const combos = [];
+  for (const tuner of tuners) {
+    const tunerLv = def(tuner).level || 0;
+    if (tunerLv >= targetLevel) continue;
+    const needed = targetLevel - tunerLv;
+
+    function search(idx, current, sum) {
+      if (sum === needed && current.length >= 1) {
+        combos.push([tuner.uid, ...current.map((c) => c.uid)]);
+        return;
+      }
+      if (sum >= needed) return;
+      for (let i = idx; i < nonTuners.length; i++) {
+        const nt = nonTuners[i];
+        const lv = def(nt).level || 0;
+        if (lv <= 0) continue;
+        search(i + 1, [...current, nt], sum + lv);
+      }
+    }
+
+    search(0, [], 0);
+  }
+
+  return combos;
+}
+
+export function synchroSummon(s, synchroUid, p, matUids, pos = 'atk') {
+  for (const u of matUids) sendToGy(s, u, 'synchro');
+  const c = s.cards[synchroUid];
+  const z = freeIdx(s.players[p].mz);
+  if (z < 0) return false;
+  detach(s, c);
+  attach(s, c, 'mz', z, p);
+  c.faceUp = true;
+  c.pos = pos;
+  c.summonTurn = s.turn;
+  c.attacked = false;
+  c.posChanged = false;
+  emit(s, { t: 'synchroSummon', uid: synchroUid, p, materials: [...matUids], pos, zone: z });
+  openTrigger(s, { kind: 'summoned', uid: synchroUid });
+  return true;
+}
+
 function setWinner(s, w, why) {
   if (s.winner == null) { s.winner = w; s.winReason = why; emit(s, { t: 'win', winner: w, reason: why }); }
 }
@@ -491,7 +567,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -536,6 +612,7 @@ function startTurn(s) {
   if (s.winner != null) return;
   s.phase = 'standby';
   emit(s, { t: 'phase', phase: 'standby', p });
+  for (const c of monsters(s, p)) if (c.faceUp && def(c).effect?.standby) def(c).effect.standby(H, s, c, p);
   s.phase = 'main1';
   emit(s, { t: 'phase', phase: 'main1', p });
 }
@@ -550,19 +627,21 @@ function tributeSets(s, p, n) {
   return out;
 }
 
-// Can this Spell/Trap be activated by `p` right now, given the chain state and the trigger event?
+// Can this card be activated by `p` right now, given the chain state and the trigger event?
 function canStart(s, p, c, ev, minSpeed) {
   const d = def(c);
-  if (d.kind !== 'spell' && d.kind !== 'trap') return false;
   const e = d.effect;
   if (!e || e.speed < minSpeed) return false;
-  if (c.loc === 'hand') {
+  if (d.kind === 'monster') {
+    if (c.loc !== 'mz' || !c.faceUp) return false;
+  } else if (c.loc === 'hand') {
     if (d.kind !== 'spell' || p !== s.turnPlayer || freeIdx(s.players[p].sz) < 0) return false;
   } else if (c.loc === 'sz') {
     if (c.faceUp) return false;
     if ((d.kind === 'trap' || d.sub === 'quick') && c.setTurn >= s.turn) return false; // not the turn it was Set
   } else return false;
   if (e.trigger && !(ev && ev.kind === e.trigger)) return false;
+  if (!e.canActivate) return false;
   return !!e.canActivate(H, s, p, c, ev);
 }
 function activationsFor(s, p, c, ev, minSpeed) {
@@ -571,7 +650,7 @@ function activationsFor(s, p, c, ev, minSpeed) {
   if (e.targets) {
     const valid = e.targets(H, s, p, c).filter((t) => {
       const tc = s.cards[t];
-      return !(tc && tc.ctrl !== p && tc.faceUp && def(tc).effect?.targetImmune);
+      return !(tc && tc.ctrl !== p && tc.faceUp && (def(tc).effect?.targetImmune || hasDragonProtection(s, tc)));
     });
     return valid.map((t) => ({ type: 'activate', uid: c.uid, target: t }));
   }
@@ -583,7 +662,7 @@ function responses(s, p) {
   const ev = top ? null : s.prio && s.prio.trigger;
   const me = s.players[p];
   const out = [];
-  for (const u of [...me.sz, ...me.hand]) if (u != null) out.push(...activationsFor(s, p, s.cards[u], ev, minSpeed));
+  for (const u of [...me.sz, ...me.hand, ...me.mz]) if (u != null) out.push(...activationsFor(s, p, s.cards[u], ev, minSpeed));
   return out;
 }
 
@@ -615,6 +694,15 @@ export function legalActions(s) {
     for (const c of monsters(s, p)) {
       if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn && !locks(s, 'lockPos', (e) => e.lockPos(def(c)))) out.push({ type: 'changePos', uid: c.uid });
       if (!c.faceUp && c.setTurn < s.turn && !c.posChanged) out.push({ type: 'flipSummon', uid: c.uid });
+      if (c.faceUp && def(c).effect && !def(c).effect.trigger) out.push(...activationsFor(s, p, c, null, 1));
+    }
+    const myMonsters = monsters(s, p);
+    for (const uid of me.extra) {
+      const c = s.cards[uid], d = def(c);
+      if (d && d.sub === 'synchro') {
+        const combos = findSynchroCombos(s.cards, uid, myMonsters);
+        for (const mats of combos) out.push({ type: 'synchro', uid, materials: mats });
+      }
     }
   }
   if (s.phase === 'battle' && s.turn > 1 && !locks(s, 'noAttack', (e, c) => c.ctrl !== p)) {
@@ -677,6 +765,10 @@ export function apply(s, action) {
       emit(s, { t: 'changePos', uid: c.uid, p, pos: c.pos });
       break;
     }
+    case 'synchro': {
+      synchroSummon(s, action.uid, p, action.materials || [], action.pos || 'atk');
+      break;
+    }
     case 'setST': {
       const c = s.cards[action.uid];
       const z = Number.isInteger(action.zone) && me.sz[action.zone] == null ? action.zone : freeIdx(me.sz);
@@ -723,8 +815,17 @@ function endTurn(s) {
 }
 function nextTurn(s) { startTurn(s); }
 
+function queueSummonTrigger(s, uid) {
+  const c = s.cards[uid];
+  const e = def(c)?.effect;
+  if (e && e.trigger === 'summoned' && !s.triggers.some((t) => t.uid === uid && t.kind === 'summoned')) {
+    s.triggers.push({ uid: c.uid, kind: 'summoned', ctrl: c.ctrl });
+  }
+}
+
 // Open a response window for the opponent (the turn player has implicitly passed).
 function openTrigger(s, trigger) {
+  if (trigger && trigger.kind === 'summoned') queueSummonTrigger(s, trigger.uid);
   s.prio = { player: other(s.turnPlayer), passes: 1, trigger };
 }
 
@@ -802,11 +903,12 @@ function startTrigger(s) {
   const t = s.triggers.shift();
   const c = s.cards[t.uid];
   const e = def(c).effect;
-  if (!e || (t.kind === 'sentToGy' && c.loc !== 'gy')) return;
+  if (!e || (t.kind === 'sentToGy' && c.loc !== 'gy') || (t.kind === 'summoned' && c.loc !== 'mz')) return;
+  if (e.canActivate && !e.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid })) return;
   if (e.targets) {
     const opts = e.targets(H, s, t.ctrl, c).filter((u) => {
       const tc = s.cards[u];
-      return !(tc && tc.ctrl !== t.ctrl && tc.faceUp && def(tc).effect?.targetImmune);
+      return !(tc && tc.ctrl !== t.ctrl && tc.faceUp && (def(tc).effect?.targetImmune || hasDragonProtection(s, tc)));
     });
     if (!opts.length) return;
     s.choice = { player: t.ctrl, kind: 'target', options: opts, count: 1, picked: [], stage: 'trigger', trig: t, uid: t.uid, link: null };

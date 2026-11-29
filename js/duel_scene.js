@@ -728,6 +728,16 @@ export function createDuelScene(env) {
         burst(pos, { count: 42, color: 0x3498db, speed: 0.35 }); env.pulse(0.4, 40);
         await sleep(0.35); break;
       }
+      case "synchroSummon": {
+        vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos || "atk", ctrl: ev.p }); retarget();
+        sfx("shimmer", 0.6, 1.3); env.sound.ui("place");
+        say(`${ev.p === 0 ? "You Synchro Summon" : "Opponent Synchro Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
+        await sleep(0.35);
+        const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
+        flash(pos, 0xffffff, 0.28, 0.7);
+        burst(pos, { count: 48, color: 0xf5f6fa, speed: 0.38 }); env.pulse(0.4, 40);
+        await sleep(0.35); break;
+      }
       case "set":
         vMove(ev.uid, "mz", ev.zone, { faceUp: false, pos: "def", ctrl: ev.p }); retarget();
         sfx("flip", 0.5, 1.1); env.sound.ui("place"); say(`${ev.p === 0 ? "You set" : "Opponent sets"} a monster`, ev.p); await sleep(0.5); break;
@@ -882,10 +892,11 @@ export function createDuelScene(env) {
     r(a);
   }
 
-  /** Picks the variant of an action when there is more than one way (tributes, targets), else just does it. */
+  /** Picks the variant of an action when there is more than one way (tributes, targets, materials), else just does it. */
   function pickVariant(uid, vs) {
-    const need = vs[0].tributes ? vs[0].tributes.length : 0;
-    if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
+    const key = vs[0].tributes ? "tributes" : vs[0].materials ? "materials" : null;
+    const need = key ? vs[0][key].length : 0;
+    if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, key, chosen: [], options: [...new Set(vs.flatMap((v) => v[key]))] }; refreshUI(); return; }
     if (vs.length === 1) { submit(vs[0]); return; }
     if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
     submit(vs[0]);
@@ -918,6 +929,7 @@ export function createDuelScene(env) {
       if (group("activate").length) c({ text: "Activate", tone: "primary", run: () => pickVariant(uid, group("activate")) });
       if (group("flipSummon").length) c({ text: "Flip Summon", tone: "primary", run: () => submit(group("flipSummon")[0]) });
       if (group("changePos").length) { const pos = dcs.get(uid).v.pos; c({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
+      if (group("synchro").length) c({ text: "Synchro Summon", tone: "primary", run: () => pickVariant(uid, group("synchro")) });
       const atks = group("attack");
       if (atks.length) c({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
       items.push(closeIt);
@@ -930,6 +942,15 @@ export function createDuelScene(env) {
         items.push({ where: "center", text: `Activate ${dcs.get(a.uid).def.name}`, tone: "primary", run: () => pickVariant(a.uid, L.filter((x) => x.type === "activate" && x.uid === a.uid)) });
       }
       items.push({ where: "center", text: "Pass", tone: "glass", run: () => submit({ type: "pass" }) });
+    }
+    const synchros = L.filter((a) => a.type === "synchro");
+    if (synchros.length && !s.prio && !m) {
+      const seen = new Set();
+      for (const a of synchros) {
+        if (seen.has(a.uid)) continue;
+        seen.add(a.uid);
+        items.push({ where: "center", text: `Synchro: ${dcs.get(a.uid).def.name}`, tone: "primary", run: () => pickVariant(a.uid, L.filter((x) => x.type === "synchro" && x.uid === a.uid)) });
+      }
     }
     for (const a of L) {
       if (a.type === "toBattle") items.push({ text: "Battle Phase", tone: "glass", icon: "right", run: () => submit(a) });
@@ -1020,7 +1041,7 @@ export function createDuelScene(env) {
       if (i >= 0) m.chosen.splice(i, 1); else m.chosen.push(dc.uid);
       if (m.chosen.length === m.need) {
         const want = [...m.chosen].sort((a, b) => a - b).join();
-        const v = m.variants.find((x) => [...x.tributes].sort((a, b) => a - b).join() === want);
+        const v = m.variants.find((x) => [...x[m.key || "tributes"]].sort((a, b) => a - b).join() === want);
         if (v) { submit(v); return; }
         m.chosen.pop();                              // (not a combination the engine allows)
       }
@@ -1075,9 +1096,14 @@ export function createDuelScene(env) {
     const m = ui.mode;
     if (awaiting && m?.kind === "choice" && m.options.includes(owner.uid)) submit({ type: "choose", uid: owner.uid });
     else if (awaiting && m?.kind === "target" && m.options.includes(owner.uid)) submit(m.variants.find((v) => v.target === owner.uid));
+    else if (awaiting && !m && ui.legal.some((a) => a.uid === owner.uid)) {
+      openPopup(owner.uid);
+      refreshUI();
+    }
   }
   function onPilePress(p) {
     if (p.kind === "gy") { if (ui.viewer && ui.viewer.player === p.owner) closeViewer(); else openViewer(p.owner); }
+    else if (p.kind === "extra") { if (ui.viewer && ui.viewer.player === p.owner) closeViewer(); else openViewer(p.owner, 0, (view.extra && view.extra[p.owner]) || [], p.owner === 0 ? "Your Extra Deck" : "Opponent's Extra Deck"); }
     else setPrompt(p.owner === 0 ? `Your Deck: ${view.deck[0].length} cards` : `Opponent's Deck: ${view.deck[1].length} cards`);
   }
 

@@ -33,7 +33,7 @@ export function pool(H, s, ctrl, self, sel = {}) {
     (!sel.faceUp || c.faceUp) &&
     (!sel.pos || c.pos === sel.pos) &&
     (!sel.type || H.def(c).type === sel.type) &&
-    !(sel.isTarget && c.ctrl !== ctrl && c.faceUp && H.def(c).effect?.targetImmune)
+    !(sel.isTarget && c.ctrl !== ctrl && c.faceUp && (H.def(c).effect?.targetImmune || H.hasDragonProtection?.(s, c)))
   );
 }
 
