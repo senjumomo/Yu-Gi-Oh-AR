@@ -24,9 +24,6 @@ const smooth = (cur, target, dt, rate) => cur + (target - cur) * (1 - Math.exp(-
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const BIG = { w: 0.118, h: 0.118 * CARD.h / CARD.w };
 const HAND_TILT = 1.0;                       // how far the cards in your hand lean back (radians from flat)
-const PHASES = ["draw", "standby", "main1", "battle", "main2", "end"];
-const PHASE_NAME = { draw: "Draw", standby: "Standby", main1: "Main 1", battle: "Battle", main2: "Main 2", end: "End" };
-const keyOf = (a) => JSON.stringify({ ...a, zone: undefined });
 
 // ---- panel painters --------------------------------------------------------------------------------------------------
 function drawLP(ctx, w, h, st) {
@@ -422,7 +419,6 @@ export function createDuelScene(env) {
 
   // --- effects ----------------------------------------------------------------------------------------------------------
   const fxList = [];
-  const sprites = [];
   function flash(pos, color = 0xffe6a0, size = 0.16, dur = 0.45) {
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: UI.glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     m.position.copy(pos); m.scale.setScalar(size * 0.4); m.renderOrder = 60;
@@ -463,11 +459,14 @@ export function createDuelScene(env) {
 
   // --- time: sleep() resolves on the scene's clock (so a slow frame rate slows the duel, not skips it) ------------------
   const sleepers = [];
-  const sleep = (sec) => new Promise((res) => sleepers.push({ t: sec / (SPEED0 * (fast ? 2 : 1)), res }));
+  const STOPPED = Symbol("stopped");                  // thrown out of any animation still running when the duel is stopped
+  const sleep = (sec) => {
+    const tok = runToken;
+    return new Promise((res) => sleepers.push({ t: sec / (SPEED0 * (fast ? 2 : 1)), res })).then(() => { if (tok !== runToken) throw STOPPED; });
+  };
   let runToken = 0;
 
   // --- positions of things in the world, for effects --------------------------------------------------------------------
-  const poseOfV = (dc) => new THREE.Vector3(dc.tgt.x, dc.tgt.y + 0.012, dc.tgt.z);
   const cardPos = (dc) => new THREE.Vector3(dc.cur.x, dc.cur.y + 0.012, dc.cur.z);
   const zonePos = (owner, kind, i) => { const { x, z } = zoneXZ(owner, kind, i); return new THREE.Vector3(x, 0.012, z); };
   const sfx = (name, vol = 0.8, rate = 1) => env.sound.play(name, vol, rate);
@@ -645,7 +644,6 @@ export function createDuelScene(env) {
     ui.sel = null; ui.mode = null; closeViewer(); refreshUI();
     r(a);
   }
-  const optionsOf = (mode) => (mode ? mode.options : []);
 
   function itemsFor() {
     const items = [];
@@ -947,7 +945,7 @@ export function createDuelScene(env) {
     ui.sel = null; ui.mode = null; ui.moveMat = false;
     setPrompt("Shuffling up…");
     const token = ++runToken;
-    run(token).catch((e) => { console.error("[duel] stopped:", e); self.error = e; if (token === runToken) fail(e); });
+    run(token).catch((e) => { if (e === STOPPED) return; console.error("[duel] stopped:", e); self.error = e; if (token === runToken) fail(e); });
     return s;
   };
   self.stop = (keepActive = false) => {

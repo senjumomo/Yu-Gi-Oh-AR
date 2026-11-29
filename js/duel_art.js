@@ -100,7 +100,7 @@ export function drawCardFace(def, extra = {}) {
   // text box
   x.fillStyle = "rgba(255,248,226,0.94)"; rr(x, 30, 350, W - 60, 190, 6); x.fill();
   x.fillStyle = "#2a2132"; x.textAlign = "left"; x.textBaseline = "top"; x.font = "600 21px system-ui, sans-serif";
-  const body = def.kind === "monster" ? `[${def.type} / ${def.attr}]` : def.text || "";
+  const body = def.kind === "monster" ? `[${def.type} / ${def.attr}]${def.text ? " " + def.text : ""}` : def.text || "";
   let line = "", y = 362;
   for (const word of body.split(/\s+/)) {
     const test = line ? line + " " + word : word;

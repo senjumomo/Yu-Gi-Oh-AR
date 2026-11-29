@@ -149,7 +149,6 @@ export function ask(s, { player, kind, options, count = 1, stage, link }) {
   s.choice = { player, kind, options: [...options], count: Math.min(count, options.length), picked: [], stage, link, uid: link ? link.uid : null };
   return true;
 }
-export function shuffleDeck(s, p) { shuffle(s, s.players[p].deck); }
 /** Move a card from the Deck to its owner's hand (a search). */
 export function searchToHand(s, uid) {
   const c = s.cards[uid];

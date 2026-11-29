@@ -270,6 +270,16 @@ await h.shot("5j-control");
 await clickBtn("End Turn"); await h.sleep(1500);
 ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 1, "J. it goes back to its owner at the End Phase");
 
+// K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
+await scenario("36");
+const mid = await place(0, "battle_ox", "hand");
+await h.sleep(400);
+const errsBefore = h.errors.length;
+await clickCard(mid); await clickBtn("Summon");
+await h.hook(() => __packvr.duel.stop());              // right while the summon is still playing
+await h.sleep(1500);
+ok(h.errors.length === errsBefore && !(await h.hook(() => __packvr.duel.active)), "K. stopping mid-animation is clean (no errors, nothing keeps running)");
+
 ok((await h.hook(() => __packvr.duel.drift)) === 0, "the scenarios never drifted either");
 
 // ================= 2. the AI plays both sides to the end ======================================================

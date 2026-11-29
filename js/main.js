@@ -442,7 +442,7 @@ function onDown(p) {
   const h = p.hit;
   if (!h) return;
   const { kind, owner } = h.object.userData;
-  if (kind.startsWith("duel")) { duel.onDown(h, p); return; }
+  if (kind && kind.startsWith("duel")) { duel.onDown(h, p); return; }
   if (kind === "shelfPack") choosePack(owner);
   else if (kind === "button") { if (owner.press()) { sound.ui("click"); pulse(0.4, 25, p); } }
   else if (kind === "card") grab(p, owner);
