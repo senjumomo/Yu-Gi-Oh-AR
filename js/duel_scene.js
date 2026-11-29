@@ -411,7 +411,7 @@ export function createDuelScene(env) {
 
   // the inspector (left of the mat): a big card in the foil shader, and its text
   const inspect = new THREE.Group();
-  inspect.position.set(-0.5, 0.075, -0.1); inspect.rotation.set(-0.75, 0.42, 0, "YXZ");
+  inspect.position.set(0.5, 0.075, -0.1); inspect.rotation.set(-0.75, -0.42, 0, "YXZ");
   const inspMat = makeHoloMaterial({ mode: 0 }); inspMat.depthWrite = true;
   const inspCard = new THREE.Mesh(new THREE.PlaneGeometry(BIG.w, BIG.h), inspMat);
   inspCard.position.set(0, 0.1, 0);
@@ -551,12 +551,12 @@ export function createDuelScene(env) {
 
   // --- the command bar (right of the mat) ----------------------------------------------------------------------------
   const bar = new THREE.Group();
-  bar.position.set(0.46, 0.03, 0.2); bar.rotation.set(-1.15, -0.32, 0, "YXZ");
+  bar.position.set(0.33, 0.03, 0.46); bar.rotation.set(-1.15, -0.2, 0, "YXZ");
   root.add(bar);
   const btns = [];
   for (let i = 0; i < 9; i++) {
-    const b = UI.makeButton({ w: 0.17, h: 0.042, draw: UI.drawPill, state: { text: "", tone: "glass" }, onPress: () => {} });
-    b.group.position.set(0, i * 0.048, 0); b.show(false);
+    const b = UI.makeButton({ w: 0.2, h: 0.052, draw: UI.drawPill, state: { text: "", tone: "glass" }, onPress: () => {} });
+    b.group.position.set(0, i * 0.06, 0); b.show(false);
     bar.add(b.group); btns.push(b);
   }
   function makeMenu(n, w, h, step) {
@@ -594,13 +594,15 @@ export function createDuelScene(env) {
   }
   const allButtons = () => [...btns, ...cardMenu.btns, ...centerMenu.btns, ...popBtns, ...Object.values(sysBtns)];
 
-  // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
+  // --- always-there buttons (left of the mat): Menu, Speed, Last move; Menu opens Finger tap, Sound, Move mat, Exit -------------------------------------------------
   const sys = new THREE.Group();
   sys.position.set(-0.46, 0.03, 0.35); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
   root.add(sys);
   let exitArmed = 0;
+  let menuOpen = false;
   const sysBtns = {
-    move: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Move mat", icon: "recenter", tone: "glass" }, onPress: () => self.beginMove() }),
+    menu: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Menu", icon: "hand", tone: "glass" }, onPress: () => { menuOpen = !menuOpen; env.sound.ui("click"); } }),
+    move: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Move mat", icon: "recenter", tone: "glass" }, onPress: () => { menuOpen = false; self.beginMove(); } }),
     sound: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Sound", icon: "sound", tone: "glass" }, onPress: () => env.toggleSound() }),
     last: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Last move", icon: "undo", tone: "glass" }, onPress: () => {
       if (!lastShow || holding || !s) return;
@@ -610,7 +612,7 @@ export function createDuelScene(env) {
     poke: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Finger tap: On", icon: "hand", tone: "glass" }, onPress: () => { env.togglePoke(); env.sound.ui("click"); } }),
     speed: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Speed ×1", icon: "skip", tone: "glass" }, onPress: () => { fast = !fast; env.sound.ui("click"); } }),
     exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
-      if (env.now() < exitArmed) { exitArmed = 0; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
+      if (env.now() < exitArmed) { exitArmed = 0; menuOpen = false; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
   };
   Object.values(sysBtns).forEach((b, i) => { b.group.position.set(0, i * 0.046, 0); sys.add(b.group); });
 
@@ -1364,6 +1366,10 @@ export function createDuelScene(env) {
       centerMenu.group.lookAt(head);
       centerTitle.position.set(0, centerCount * centerMenu.step + 0.02, 0);
     }
+    const core = ["menu", "speed", "last"];
+    for (const [k, b] of Object.entries(sysBtns)) b.show(menuOpen || core.includes(k));
+    const mt = menuOpen ? "Close menu" : "Menu";
+    if (sysBtns.menu.st.text !== mt) sysBtns.menu.set({ text: mt, tone: menuOpen ? "primary" : "glass" });
     const armed = env.now() < exitArmed;
     if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
     const spTxt = fast ? "Speed ×2" : "Speed ×1";

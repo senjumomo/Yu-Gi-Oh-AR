@@ -143,7 +143,11 @@ check(true, "the opponent took its turn and handed back to you");
 await shot("xr-4-after-ai");
 
 // move the mat: 'Move mat', then grab the mat and drag it sideways
-const sysWorld = (text) => hook((x) => { const d = __packvr.duel.debug; const b = Object.values(d.sys).find((q) => q.interactive() && q.st.text === x); return b ? d.worldOf(b.face) : null; }, text);
+const sysWorld = async (text) => {
+  if (text !== "Menu" && text !== "Speed ×1" && text !== "Last move" && !(await sysWorld0(text))) { const m = await sysWorld0("Menu"); if (m) { await press(m); await frames(40); } }
+  return sysWorld0(text);
+};
+const sysWorld0 = (text) => hook((x) => { const d = __packvr.duel.debug; const b = Object.values(d.sys).find((q) => q.interactive() && q.st.text === x); return b ? d.worldOf(b.face) : null; }, text);
 if (POKE) {                                              // a hand that merely rests or drifts onto a button must NOT press it
   check(!!(await sysWorld("Finger tap: On")), "there is a 'Finger tap' switch on the mat");
   const cool0 = await hook(() => JSON.stringify(__packvr.handPtrs.map((p) => p.pokeCool || 0)));
