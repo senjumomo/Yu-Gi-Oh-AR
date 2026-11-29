@@ -531,6 +531,7 @@ export function createDuelScene(env) {
       const dc = dcs.get(lastShow.uid);
       if (dc) holdShowcase(dc, lastShow.p, lastShow.verb);
     } }),
+    poke: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Finger tap: On", icon: "hand", tone: "glass" }, onPress: () => { env.togglePoke(); env.sound.ui("click"); } }),
     speed: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Speed ×1", icon: "skip", tone: "glass" }, onPress: () => { fast = !fast; env.sound.ui("click"); } }),
     exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
       if (env.now() < exitArmed) { exitArmed = 0; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
@@ -1149,6 +1150,8 @@ export function createDuelScene(env) {
     if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
     const spTxt = fast ? "Speed ×2" : "Speed ×1";
     if (sysBtns.speed.st.text !== spTxt) sysBtns.speed.set({ text: spTxt, tone: fast ? "primary" : "glass" });
+    const pk = env.poke(), pkTxt = pk ? "Finger tap: On" : "Finger tap: Off";
+    if (sysBtns.poke.st.text !== pkTxt) sysBtns.poke.set({ text: pkTxt, tone: pk ? "primary" : "glass" });
     const muted = env.sound.muted;
     if ((sysBtns.sound.st.icon === "mute") !== muted) sysBtns.sound.set({ text: muted ? "Muted" : "Sound", icon: muted ? "mute" : "sound" });
     if (drag) {

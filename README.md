@@ -101,6 +101,8 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
   **Activate**, **Attack**, **Flip Summon**, a position change, and **Close**. The opponent's cards pop up the same way, to read,
   with only **Close**. Picking something from the menu steps the popup aside so you can tap the target (a monster to Tribute,
   something to attack, a card to discard). Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
+- **Hands:** pinch from a distance (point and pinch), pinch right on a card or button, or just **tap with a fingertip**: point with your
+  index finger and push it through the button or card (a quick push; resting hands do nothing). **Finger tap: On/Off** (left of the mat) turns it off.
 - **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and
   **Face me** fine-tune it. The mat starts about 50 cm in front of you, 50 cm below your eyes.
 - **Effects you'll meet:** Flip effects (Man-Eater Bug destroys a monster, Hane-Hane bounces one), "sent to the Graveyard"

@@ -224,6 +224,7 @@ function toggleSound() {
 const duel = createDuelScene({
   scene, sound, pulse: (...a) => pulse(...a), loadImage: (u) => loadImage(u), getBackTexture: () => getBackTexture(),
   isXR: () => renderer.xr.isPresenting, now: () => elapsed, toggleSound, leave: () => leave(),
+  poke: () => pokeOn(), togglePoke: () => { try { localStorage.setItem("yugioh.poke", pokeOn() ? "0" : "1"); } catch (e) { /* private window */ } },
   get head() { return head; }, get headQuat() { return headQuat; },
 });
 
@@ -293,9 +294,9 @@ function pointerLocal(p, group) {
   return rayOnPlane(p, group);
 }
 
-const _s = new THREE.Vector3(), _lp = new THREE.Vector3();
+const _s = new THREE.Vector3(), _lp = new THREE.Vector3(), _hp = new THREE.Vector3(), _jc = new THREE.Vector3(), _jw = new THREE.Vector3();
 /** The closest target within reach of a pinch at [pos] (world coordinates), as a hit like a ray's. */
-function nearestTarget(pos, targets) {
+function nearestTarget(pos, targets, prefer = null) {
   let best = null;
   for (const mesh of targets) {
     const g = mesh.geometry.parameters;
@@ -307,9 +308,10 @@ function nearestTarget(pos, targets) {
     if (Math.abs(lp.z) > reachZ || Math.abs(lp.x) > g.width / 2 + margin || Math.abs(lp.y) > g.height / 2 + margin) continue;
     // Closest in the plane first (so neighbouring buttons don't fight), then closest in depth.
     const ex = Math.max(0, Math.abs(lp.x) - g.width / 2), ey = Math.max(0, Math.abs(lp.y) - g.height / 2);
-    const score = (ex * ex + ey * ey) * sc * sc + Math.abs(lp.z) * sc * 0.02;
+    const score = mesh === prefer ? -1 : (ex * ex + ey * ey) * sc * sc + Math.abs(lp.z) * sc * 0.02;     // (prefer: the one a finger is already pushing at)
     if (!best || score < best.score) {
-      best = { object: mesh, point: pos.clone(), uv: new THREE.Vector2(lp.x / g.width + 0.5, lp.y / g.height + 0.5), dz: Math.abs(lp.z), score };
+      const side = mesh.worldToLocal(_hp.copy(head)).z >= 0 ? 1 : -1;        // (+ = on the viewer's side of the target)
+      best = { object: mesh, point: pos.clone(), uv: new THREE.Vector2(lp.x / g.width + 0.5, lp.y / g.height + 0.5), dz: Math.abs(lp.z), depth: lp.z * side * sc, score };
     }
   }
   return best;
@@ -317,6 +319,39 @@ function nearestTarget(pos, targets) {
 
 const _ja = new THREE.Vector3(), _jb = new THREE.Vector3(), _jm = new THREE.Vector3();
 const jointPos = (hand, name, out) => { const j = hand.joints?.[name]; return j && j.visible ? j.getWorldPosition(out) : null; };
+
+// Finger tap (duel only): push a pointing fingertip through a button or card. Only a pointing hand (index out, other fingers curled),
+// moving toward it quickly, from in front of it, fires; hands resting near the mat never do.
+const pokeOn = () => { const q = new URLSearchParams(location.search).get("poke"); if (q === "0" || q === "1") return q === "1"; try { return localStorage.getItem("yugioh.poke") !== "0"; } catch (e) { return true; } };
+const POKE = { arm: 0.014, hit: 0.006, speed: 0.12, cooldown: 0.45 };
+function updatePoke(p, targets, tip, gap) {
+  const now = performance.now() / 1000;
+  if (p.pokeUp) { p.pokeUp = false; p.down = false; p.pendingUp = true; return; }     // let go a frame after the tap
+  if (state.phase !== "duel" || !pokeOn() || p.down || gap < 0.05) { p.pokeArm = null; return; }
+  const POKE_ANY = new URLSearchParams(location.search).has("pokeany");        // (tests: an emulated hand cannot curl its fingers)
+  let pointing = POKE_ANY;
+  if (!pointing) {
+    const wrist = jointPos(p.hand, "wrist", _jw), mid = jointPos(p.hand, "middle-finger-tip", _jc), ring = p.hand.joints?.["ring-finger-tip"];
+    if (!wrist || !mid) { p.pokeArm = null; return; }
+    const reach = (v) => v.distanceTo(wrist);
+    pointing = reach(tip) > reach(mid) + 0.02 && (!ring?.visible || reach(tip) > reach(ring.getWorldPosition(_hp)) + 0.02);
+  }
+  const hit = pointing ? nearestTarget(tip, targets, p.pokeArm || (p.pokeLast && p.pokeLast.object)) : null;
+  const inside = hit && hit.uv.x > -0.03 && hit.uv.x < 1.03 && hit.uv.y > -0.03 && hit.uv.y < 1.03;
+  if (!inside) { p.pokeArm = null; p.pokeLast = null; return; }
+  if (!p.pokeHist || p.pokeHist.object !== hit.object) p.pokeHist = { object: hit.object, s: [] };
+  const hs = p.pokeHist.s;
+  hs.push({ t: now, d: hit.depth });
+  while (hs.length > 1 && now - hs[0].t > 0.3) hs.shift();
+  const ref = [...hs].reverse().find((q) => now - q.t >= 0.06);                           // speed over at least 60 ms (frames can arrive back to back)
+  const speed = ref ? (ref.d - hit.depth) / (now - ref.t) : 0;                            // toward the surface = positive
+  p.pokeLast = { object: hit.object, depth: hit.depth, t: now };
+  if (hit.depth > POKE.arm) { p.pokeArm = hit.object; return; }
+  if (p.pokeArm === hit.object && hit.depth <= POKE.hit && hit.depth > -0.04 && speed > (POKE_ANY ? 0.06 : POKE.speed) && now > (p.pokeCool || 0)) {
+    p.pokeArm = null; p.pokeCool = now + POKE.cooldown;
+    p.hit = hit; p.down = true; p.pendingDown = true; p.pokeUp = true;
+  }
+}
 
 /** One hand: where its pinch is, what's within reach, and when it pinches (thumb and index finger meet). */
 function updateHandPointer(p, targets) {
@@ -334,9 +369,10 @@ function updateHandPointer(p, targets) {
   p.obj.updateMatrixWorld(true);
   const gap = thumb.distanceTo(index);
   if (!p.down) p.near = nearestTarget(mid, targets);
+  updatePoke(p, targets, index, gap);
   if (!p.down && p.near && gap < 0.024) { p.down = true; p.pendingDown = true; p.hit = p.near; }
   else if (p.down && gap > 0.042) { p.down = false; p.pendingUp = true; }
-  if (!p.down) p.hit = p.near;
+  if (!p.down && !p.pokeUp) p.hit = p.near;
   p.reticle.visible = true;
   p.reticle.position.copy(mid);
   p.reticle.scale.setScalar(p.down ? 1.1 : p.near ? 2 : 1);

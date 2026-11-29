@@ -51,6 +51,12 @@ covers the app. Read the relevant one before changing it.
   (pieces and selectors are documented at the top of the file). ~40 cards use them; write NEW simple cards as templates and only
   hand-code cards with unusual rules (they can mix: spread an `fx(...)` result and override `resolve`). Add a piece to `duel_fx.js`
   (with a test in `tests/fx.test.mjs`) when you see a pattern three cards share.
+  **Finger tap** (duel only, `updatePoke` in `js/main.js`): a pointing fingertip (index out past middle/ring) that was >1.4 cm in
+  front of a button/card and then moves through it at >0.12 m/s (over >=60 ms) presses it; 0.45 s cooldown; switch on the mat
+  ("Finger tap: On/Off", pref `yugioh.poke`, `?poke=0|1`). Pinch (far or near) still works as before. Test: `POKE=1 node
+  tools/e2e-duel-xr.mjs` (uses `?pokeany=1`, which skips the finger-pose check and lowers the speed to 0.06 because the emulated hand
+  cannot curl fingers and the test browser renders slowly); it also checks a slow drift onto a button does NOT press. Real-headset
+  feel (thresholds, false taps from resting hands) is untested: tune `POKE` constants if the user reports misfires.
   **Set-by-set plan** (the user chose "complete a set at a time, oldest first"; Legend of Blue Eyes is done except the Extra Deck
   cards): `data/allcards.json` (every card, `[id, name, code]`), `data/sets.json` (`SETS` in `tools/update-vanilla.py`) and
   `DL.setProgress(code)` show what's missing. **A card's `ygo` must be its MAIN id from allcards.json, not an alt-art id** (the

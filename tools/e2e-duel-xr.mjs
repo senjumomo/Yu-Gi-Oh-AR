@@ -3,6 +3,7 @@
 //   node tools/e2e-duel-xr.mjs [outDir]
 //   HANDS=1   bare hands, pointing and pinching from a distance
 //   DIRECT=1  bare hands reaching out and pinching things where they lie
+//   POKE=1    bare hands, an open hand pushing a fingertip through buttons and cards (finger tap)
 import fs from "node:fs";
 import path from "node:path";
 import { launch } from "./harness.mjs";
@@ -17,7 +18,7 @@ const t = await launch(out, {
       device.installRuntime({ forceInstall: true });
       device.position.set(0, 1.25, 0);                 // seated at a table
       device.quaternion.set(Math.sin(-0.3), 0, 0, Math.cos(-0.3));   // looking down at it (about 35 degrees)
-      const hands = ${process.env.HANDS || process.env.DIRECT ? "true" : "false"};
+      const hands = ${process.env.HANDS || process.env.DIRECT || process.env.POKE ? "true" : "false"};
       if (hands) device.primaryInputMode = "hand";
       const input = () => (hands ? device.hands.right : device.controllers.right);
       window.__device = device;
@@ -42,12 +43,26 @@ const t = await launch(out, {
         h.position.set(hp.x + target[0] - m.x, hp.y + target[1] - m.y, hp.z + target[2] - m.z);
         return Math.hypot(target[0] - m.x, target[1] - m.y, target[2] - m.z);
       };
+      window.__calibTip = () => {                        // where the index fingertip sits relative to the hand (rigid: measured once, hand at rest)
+        const h = device.hands.right, hp = h.position;
+        let p = null, bd = 1e9;
+        for (const q of __packvr.handPtrs.filter((q) => q.tracked)) { const m = q.obj.position, d = Math.hypot(m.x - hp.x, m.y - hp.y, m.z - hp.z); if (d < bd) { bd = d; p = q; } }
+        if (!p) return null;
+        const j = p.hand.joints["index-finger-tip"], m = j.getWorldPosition(new j.position.constructor());
+        window.__tipOff = [m.x - hp.x, m.y - hp.y, m.z - hp.z];
+        return window.__tipOff;
+      };
+      window.__reachTip = (target) => {                  // move the hand so its index fingertip is at target (in one step)
+        const h = device.hands.right, o = window.__tipOff || window.__calibTip();
+        h.position.set(target[0] - o[0], target[1] - o[1], target[2] - o[2]);
+        return true;
+      };
       window.__trigger = (v) => (hands ? device.hands.right.updatePinchValue(v) : device.controllers.right.updateButtonValue("trigger", v));
     })();`,
 });
 const { page, hook, sleep, shot, wait } = t;
 const frames = (n) => sleep(n * 130);
-const DIRECT = !!process.env.DIRECT;
+const DIRECT = !!process.env.DIRECT, POKE = !!process.env.POKE;
 const fails = [];
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
 
@@ -58,6 +73,16 @@ const uiState = () => hook(() => { const d = __packvr.duel.debug; return { await
 
 // Aim from a distance and pull the trigger, or (DIRECT) close the fingers away from everything and glide in.
 async function press(target) {
+  if (POKE) {                                           // open hand: the fingertip comes in from the side of the viewer and pushes through
+    const head = [0, 1.25, 0], d = [head[0] - target[0], head[1] - target[1], head[2] - target[2]], l = Math.hypot(...d);
+    const at = (k) => [target[0] + d[0] / l * k, target[1] + d[1] / l * k, target[2] + d[2] / l * k];
+    await hook(() => __trigger(0)); await frames(3); await hook(() => __calibTip());
+    for (const k of [0.1, 0.1]) { await hook((q) => __reachTip(q), at(k)); await frames(2); }
+    await hook((q) => __reachTip(q), at(0.035)); await frames(2);        // armed: close in front of it
+    await hook((q) => __reachTip(q), at(-0.004)); await frames(1);       // …then a quick push through
+    await frames(3); await hook((q) => __reachTip(q), at(0.1)); await frames(3);
+    return;
+  }
   if (!DIRECT) {
     await hook(([t]) => __aim([t[0] + 0.1, t[1] + 0.25, t[2] + 0.45], t), [target]);
     await frames(2); await hook(() => __trigger(1)); await frames(3); await hook(() => __trigger(0)); await frames(3);
@@ -76,7 +101,7 @@ const pressBtn = async (text) => {
   await press(await buttonWorld(text));
 };
 
-await page.goto(t.url + "?mode=duel&seed=11&first=0&duelspeed=8&fx=2");
+await page.goto(t.url + "?mode=duel&seed=11&first=0&duelspeed=8&fx=2" + (POKE ? "&pokeany=1" : ""));
 await wait(() => document.getElementById("status").textContent.includes("sets ready") || window.__packvr, null, "page loads");
 await wait(() => !document.getElementById("enterAR").disabled, null, "AR available", 30000);
 await page.click("#enterAR");
@@ -119,13 +144,24 @@ await shot("xr-4-after-ai");
 
 // move the mat: 'Move mat', then grab the mat and drag it sideways
 const sysWorld = (text) => hook((x) => { const d = __packvr.duel.debug; const b = Object.values(d.sys).find((q) => q.interactive() && q.st.text === x); return b ? d.worldOf(b.face) : null; }, text);
+if (POKE) {                                              // a hand that merely rests or drifts onto a button must NOT press it
+  check(!!(await sysWorld("Finger tap: On")), "there is a 'Finger tap' switch on the mat");
+  const cool0 = await hook(() => JSON.stringify(__packvr.handPtrs.map((p) => p.pokeCool || 0)));
+  const w = await sysWorld("Sound"), muted0 = await hook(() => document.getElementById("mute").checked);
+  const head = [0, 1.25, 0], d = [head[0] - w[0], head[1] - w[1], head[2] - w[2]], l = Math.hypot(...d);
+  const at = (k) => [w[0] + d[0] / l * k, w[1] + d[1] / l * k, w[2] + d[2] / l * k];
+  await hook(() => __trigger(0)); await frames(3); await hook(() => __calibTip());
+  for (let k = 0.08; k > -0.045; k -= 0.002) { await hook((q) => __reachTip(q), at(k)); await frames(3); }   // 2 mm a step: a slow drift all the way through
+  await hook((q) => __reachTip(q), at(0.1)); await frames(3);
+  check((await hook(() => document.getElementById("mute").checked)) === muted0, "a fingertip drifting slowly onto a button does not press it " + cool0 + " -> " + (await hook(() => JSON.stringify(__packvr.handPtrs.map((p) => p.pokeCool || 0)))));
+}
 await press(await sysWorld("Move mat"));
 await wait(() => __packvr.duel.debug.ui.moveMat, null, "Move mat mode", 20000);
 check(true, "the 'Move mat' button switches to moving the mat");
 const before = await hook(() => __packvr.duel.root.position.toArray());
 const matAt = await hook(() => { const d = __packvr.duel.debug; return d.worldOf(d.matHit); });
 const dest = [matAt[0] + 0.2, matAt[1], matAt[2]];
-if (!DIRECT) {
+if (POKE) { /* (dragging the mat needs a pinch: not tested in this mode) */ } else if (!DIRECT) {
   await hook(([t]) => __aim([t[0] + 0.1, t[1] + 0.3, t[2] + 0.5], t), [matAt]); await frames(2);
   await hook(() => __trigger(1)); await frames(3);
   for (const k of [0.25, 0.5, 0.75, 1]) { await hook(([a, b, k]) => __aim([a[0] + (b[0] - a[0]) * k + 0.1, a[1] + 0.3, a[2] + 0.5], [a[0] + (b[0] - a[0]) * k, a[1], a[2]]), [matAt, dest, k]); await frames(2); }
@@ -137,7 +173,7 @@ if (!DIRECT) {
   await settle(dest, 4); await hook(() => __trigger(0)); await frames(3);
 }
 const after = await hook(() => __packvr.duel.root.position.toArray());
-check(after[0] - before[0] > 0.08, `dragging the mat moves it (${(after[0] - before[0]).toFixed(2)} m to the right)`);
+if (!POKE) check(after[0] - before[0] > 0.08, `dragging the mat moves it (${(after[0] - before[0]).toFixed(2)} m to the right)`);
 await shot("xr-5-moved");
 await pressBtn("Done");
 await wait(() => !__packvr.duel.debug.ui.moveMat, null, "Done leaves Move mat", 20000);
