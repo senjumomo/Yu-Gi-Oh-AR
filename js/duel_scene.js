@@ -589,10 +589,7 @@ export function createDuelScene(env) {
       return [{ text: "Done", tone: "primary", run: () => { ui.moveMat = false; matHit.visible = false; refreshUI(); } },
         { text: "Face me", run: () => faceHead() }, { text: "Higher", run: () => { root.position.y += 0.03; } }, { text: "Lower", run: () => { root.position.y -= 0.03; } }];
     }
-    if (m && m.kind === "tribute") {
-      return [{ text: `Tribute ${m.chosen.length}/${m.need}: tap your monsters`, tone: "glass", run: () => {} }, cancel];
-    }
-    if (m && m.kind === "target") return [{ text: "Choose a target", run: () => {} }, cancel];
+    if (m && (m.kind === "tribute" || m.kind === "target")) return [cancel];     // (the prompt strip says what to tap)
     if (m && m.kind === "attack") {
       const direct = L.find((a) => a.type === "attack" && a.uid === m.uid && a.target === null);
       return [...(direct ? [{ text: "Direct attack", tone: "primary", run: () => submit(direct) }] : []), cancel];
@@ -726,7 +723,9 @@ export function createDuelScene(env) {
       mesh.userData = { kind: "duelView", owner };
       viewer.add(mesh); viewerCards.push({ mesh, owner });
     });
-    setPrompt(`${player === 0 ? "Your" : "Opponent's"} Graveyard · ${uids.length} card${uids.length === 1 ? "" : "s"}`, uids.length > per ? "Tap a card to read it" : "Tap a card to read it · tap the pile again to close");
+    const picking = awaiting && ui.mode?.kind === "target";
+    setPrompt(`${player === 0 ? "Your" : "Opponent's"} Graveyard · ${uids.length} card${uids.length === 1 ? "" : "s"}`,
+      picking ? "Tap the card you want" : uids.length > per ? "Tap a card to read it" : "Tap a card to read it · tap the pile again to close");
   }
   function onViewerPress(owner) {
     inspectCard(owner.uid);
