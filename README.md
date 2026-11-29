@@ -73,12 +73,17 @@ What they can't check: how it feels on the headset (comfort, hand tracking, perf
 Pick **Duel the AI** on the start page, choose a deck, and play a full Yu-Gi-Oh! duel on a real-sized playmat (5.9 × 8.6 cm
 cards, about 70 cm wide) on your table in mixed reality, or on screen with the mouse. The AI plays the other deck.
 
-- **Your turn:** point at (or pinch) a card in your hand to select it, then press **Summon**, **Set** or **Activate** on the
-  command bar to the right of the mat. Level 5+ monsters ask you to tap the monsters to Tribute. Tap a monster on your field
-  in the Battle Phase to attack, then tap what to attack (or **Direct attack**). **Battle Phase**, **Main Phase 2** and
-  **End Turn** are on the same bar.
-- **Responding:** when the opponent summons or attacks and you have a Trap or Quick-Play Spell that fits, you are asked;
-  otherwise the duel carries on by itself. Chains resolve last-in-first-out.
+- **Your turn:** point at (or pinch) a card in your hand or on your field, and its options (**Summon**, **Set**, **Activate**,
+  **Attack**, **Flip Summon**, a position change) pop up right on the card. Level 5+ monsters ask you to tap the monsters to
+  Tribute. In the Battle Phase tap a monster, then what to attack (or **Direct attack**). **Battle Phase**, **Main Phase 2** and
+  **End Turn** are on the bar to the right of the mat.
+- **Responding:** when the opponent summons or attacks and you have a Trap or Quick-Play Spell that fits, a prompt in the middle
+  says what is happening ("Battle Ox attacks Gaia") with **Activate …** and **Pass**. Otherwise the duel carries on by itself.
+  Chains resolve last-in-first-out.
+- **Reactions you can read:** every time a Spell, Trap or effect activates (yours or the opponent's) it appears large with who
+  played it, its name and its effect text, held long enough to read (longer for the opponent's, and for long text).
+  **Continue** moves on early, **Last move** (left of the mat) shows it again, and damage says what caused it
+  ("Magic Cylinder: you take 2000 damage").
 - **Reading cards:** tapping any face-up card (or one of yours) shows it large on the left, in the foil shader, with its
   text. Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
 - **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and

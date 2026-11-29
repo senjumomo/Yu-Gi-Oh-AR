@@ -34,6 +34,9 @@ covers the app. Read the relevant one before changing it.
   `s.choice`; the scene turns `s.choice` into taps). Stat changes live in `card.atkMod/defMod` (equips); never read raw
   `CARDS[id].atk` for a card on the field, use `atk(c)`. New events the scene must handle: effect, equip, control, toHand,
   banish, search. Real-headset feel (hand tracking, comfort, the mat on a real table, performance) is untested: say so.
+  Menus: items from `itemsFor()` carry `where`: `bar` (phases), `card` (floats on the selected card, billboarded to the head)
+  or `center` (decisions: respond/pass, Continue, rematch). Activations go through `holdShowcase()` (card + text + Continue);
+  never replace it with a bare sleep or players cannot read what the opponent did.
   Card data (`ygo` ids, stats) was checked against YGOPRODeck; verify any new card the same way.
 
 ## Environment setup (cloud container)

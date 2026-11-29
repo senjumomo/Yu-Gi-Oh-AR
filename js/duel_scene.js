@@ -76,6 +76,17 @@ function drawStat(ctx, w, h, st) {
   const cd = st.dm > 0 ? UI.THEME.mint : st.dm < 0 ? UI.THEME.red : "#fff";
   ctx.font = `${on ? 600 : 800} 9.6px ${UI.FONT}`; ctx.fillStyle = on ? UI.THEME.dim : cd; ctx.fillText(`${st.d}`, w * 0.71, h / 2 + 0.3);
 }
+function drawShowcaseText(ctx, w, h, st) {
+  if (!st.name) return;
+  UI.glass(ctx, 0, 0, w, h, { r: 11, alpha: 0.92, tint: st.color || null });
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.font = `800 10.5px ${UI.FONT}`; ctx.fillStyle = st.color || UI.THEME.gold; ctx.letterSpacing = "1.2px"; ctx.fillText((st.who || "").toUpperCase(), 14, 19); ctx.letterSpacing = "0px";
+  UI.fit(ctx, st.name, w - 28, 22, 13, "800"); ctx.fillStyle = UI.THEME.text; ctx.fillText(st.name, 14, 43);
+  ctx.font = `600 12px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(st.line || "", 14, 60);
+  ctx.font = `500 14.5px ${UI.FONT}`; ctx.fillStyle = "rgba(255,255,255,0.95)";
+  let y = 83;
+  for (const l of UI.wrap(ctx, st.text || "", w - 28).slice(0, 7)) { ctx.fillText(l, 14, y); y += 19; }
+}
 function drawCount(ctx, w, h, st) {
   if (st.n == null) return;
   ctx.fillStyle = "rgba(10,8,20,0.75)"; ctx.beginPath(); ctx.roundRect(0, 0, w, h, h / 2); ctx.fill();
@@ -372,15 +383,38 @@ export function createDuelScene(env) {
 
   // the showcase: a big card that appears when something is activated
   const showcase = new THREE.Mesh(new THREE.PlaneGeometry(BIG.w * 1.25, BIG.h * 1.25), makeHoloMaterial({ mode: 0 }));
-  showcase.material.depthWrite = true; showcase.position.set(0, 0.17, 0.0); showcase.rotation.x = -0.6; showcase.visible = false; showcase.renderOrder = 57;
-  root.add(showcase);
-  let showcaseT = 0;
-  function showShowcase(dc, dur = 1.0) {
+  showcase.material.depthWrite = true; showcase.renderOrder = 57;
+  const showGroup = new THREE.Group();                // the card and, under it, what it does
+  showGroup.position.set(0, 0.13, 0.0); showGroup.rotation.x = -0.6; showGroup.visible = false;
+  showcase.position.set(0, 0.112, 0);
+  const showText = UI.makePanel(0.34, 0.2, drawShowcaseText, { order: 58 });
+  showText.position.set(0, -0.112, 0.004);
+  showGroup.add(showcase, showText);
+  root.add(showGroup);
+  let showcaseT = 0, lastShow = null;
+  const KIND = { spell: "Spell", trap: "Trap", monster: "Monster effect" };
+  function showShowcase(dc, dur = 1.0, p = null, verb = "activates") {
     const f = dc.f, m = showcase.material;
     m.uniforms.uImage.value = holoTex(f); m.uniforms.mode.value = modeOf(dc.def);
     m.uniforms.texel.value.set(1 / (f.img.width || 400), 1 / (f.img.height || 583));
     f.mats.add(m);
-    showcase.visible = true; showcaseT = dur; showcase.scale.setScalar(0.4); showcase.material.opacity = 0;
+    showGroup.visible = true; showcaseT = dur; showGroup.scale.setScalar(0.3); showcase.material.opacity = 0;
+    if (p != null) {
+      const sub = dc.def.kind === "spell" ? (dc.def.sub === "quick" ? "Quick-Play Spell" : dc.def.sub === "equip" ? "Equip Spell" : "Spell") : dc.def.kind === "trap" ? "Trap" : "Monster effect";
+      showText.userData.redraw({ who: `${p === 0 ? "You" : "Opponent"} ${verb}`, name: dc.def.name, line: sub, text: dc.def.text || "", color: p === 0 ? UI.THEME.gold : UI.THEME.pink });
+      showText.visible = true;
+    } else showText.visible = false;
+  }
+  // Holds the showcase long enough to read (longer for the opponent's cards and for long text); Continue skips ahead.
+  let holding = false, skipHold = false;
+  async function holdShowcase(dc, p, verb = "activates") {
+    lastShow = { uid: dc.uid, p, verb };
+    showShowcase(dc, 999, p, verb);
+    const sec = Math.min(5.5, (p === 1 ? 2.2 : 1.3) + (dc.def.text || "").length / 45);
+    skipHold = false; holding = true; refreshUI();
+    let t = 0;
+    while (!skipHold && t < sec) { await sleep(0.1); t += 0.1; }
+    holding = false; showcaseT = 0.15; refreshUI();
   }
 
   // --- the command bar (right of the mat) ----------------------------------------------------------------------------
@@ -393,8 +427,24 @@ export function createDuelScene(env) {
     b.group.position.set(0, i * 0.048, 0); b.show(false);
     bar.add(b.group); btns.push(b);
   }
-  function setButtons(items) {
-    btns.forEach((b, i) => {
+  function makeMenu(n, w, h, step) {
+    const group = new THREE.Group();
+    root.add(group);
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const b = UI.makeButton({ w, h, draw: UI.drawPill, state: { text: "", tone: "glass" }, onPress: () => {} });
+      b.group.position.set(0, i * step, 0); b.show(false);
+      group.add(b.group); list.push(b);
+    }
+    return { group, btns: list, step };
+  }
+  const cardMenu = makeMenu(6, 0.13, 0.036, 0.041);       // opens on the card you tapped
+  const centerMenu = makeMenu(6, 0.22, 0.046, 0.052);    // decisions: respond or pass, continue, rematch
+  const centerTitle = UI.makePanel(0.36, 0.056, UI.drawHint, { order: 54 });
+  centerTitle.visible = false; centerMenu.group.add(centerTitle);
+  let centerCount = 0;
+  function fillButtons(list, items) {
+    list.forEach((b, i) => {
       const it = items[i];
       if (!it) { b.show(false); return; }
       if (b.st.text !== it.text || b.st.tone !== (it.tone || "glass") || b.st.icon !== it.icon) b.set({ text: it.text, tone: it.tone || "glass", icon: it.icon });
@@ -402,6 +452,15 @@ export function createDuelScene(env) {
       b.show(true);
     });
   }
+  /** Items say where they belong: `where` is "bar" (phases), "card" (next to the selected card) or "center" (a decision). */
+  function setButtons(items, head = null) {
+    const by = { bar: [], card: [], center: [] };
+    for (const it of items) (by[it.where] || by.bar).push(it);
+    fillButtons(btns, by.bar); fillButtons(cardMenu.btns, by.card); fillButtons(centerMenu.btns, by.center);
+    centerCount = by.center.length;
+    if (head && centerCount) { centerTitle.userData.redraw({ main: head[0], sub: head[1] }); centerTitle.visible = true; } else centerTitle.visible = false;
+  }
+  const allButtons = () => [...btns, ...cardMenu.btns, ...centerMenu.btns, ...Object.values(sysBtns)];
 
   // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
   const sys = new THREE.Group();
@@ -411,6 +470,11 @@ export function createDuelScene(env) {
   const sysBtns = {
     move: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Move mat", icon: "recenter", tone: "glass" }, onPress: () => self.beginMove() }),
     sound: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Sound", icon: "sound", tone: "glass" }, onPress: () => env.toggleSound() }),
+    last: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Last move", icon: "undo", tone: "glass" }, onPress: () => {
+      if (!lastShow || holding || !s) return;
+      const dc = dcs.get(lastShow.uid);
+      if (dc) holdShowcase(dc, lastShow.p, lastShow.verb);
+    } }),
     speed: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Speed ×1", icon: "skip", tone: "glass" }, onPress: () => { fast = !fast; env.sound.ui("click"); } }),
     exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
       if (env.now() < exitArmed) { exitArmed = 0; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
@@ -531,10 +595,10 @@ export function createDuelScene(env) {
         if (dc.v.loc === "hand") vMove(ev.uid, "sz", ev.zone, { faceUp: true, ctrl: ev.p }); else Object.assign(dc.v, { faceUp: true });
         retarget();
         sfx("shimmer", 0.5, 1.2);
-        showShowcase(dc, 1.05);
         flash(cardPos(dc), 0xc8a8ff, 0.2, 0.7);
+        lastSource = dc.def.name;
         say(`${ev.p === 0 ? "You activate" : "Opponent activates"} ${dc.def.name}`, ev.p);
-        await sleep(1.0); break;
+        await holdShowcase(dc, ev.p); break;
       }
       case "resolve": {
         const dc = dcs.get(ev.uid);
@@ -546,6 +610,7 @@ export function createDuelScene(env) {
         const t = ev.target != null ? cardPos(dcs.get(ev.target)) : zonePos(1 - a.v.ctrl, "mz", 2).setZ(a.v.ctrl === 0 ? -0.12 : 0.12);
         a.aim = true; a.glowColor.set(0xff6070); a.glowT = 1;
         a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.12); a.offT.y += 0.03;
+        lastSource = `${nm(ev.uid)}'s attack`;
         say(`${nm(ev.uid)} attacks ${ev.target != null ? nm(ev.target) : "directly"}`, a.v.ctrl);
         sfx("whoosh", 0.5, 1.1); env.pulse(0.2, 25);
         await sleep(0.55); break;
@@ -570,6 +635,7 @@ export function createDuelScene(env) {
         if (ev.reason === "equip") flash(cardPos(dc), 0xffd970, 0.14, 0.4);
         if (ev.reason === "battle" || ev.reason === "destroy" || ev.reason === "noZone") {
           const at = cardPos(dc);
+          say(`${dc.def.name} is destroyed`);
           flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); sfx("rip", 0.5, 1.2);
           if (dc.v.faceUp === false) { dc.v.faceUp = true; retarget(); await sleep(0.2); }
           await sleep(0.2);
@@ -582,15 +648,17 @@ export function createDuelScene(env) {
         l.target = ev.lp;
         const at = new THREE.Vector3(i === 0 ? -0.278 : 0.278, 0.06, i === 0 ? 0.105 : -0.105);
         popup((ev.t === "damage" ? "-" : "+") + ev.amount, at, ev.t === "damage" ? UI.THEME.red : UI.THEME.mint);
+        say(`${lastSource ? lastSource + ": " : ""}${i === 0 ? "you" : "the opponent"} ${ev.t === "damage" ? "take" + (i === 0 ? "" : "s") : "gain" + (i === 0 ? "" : "s")} ${ev.amount} ${ev.t === "damage" ? "damage" : "Life Points"}`, ev.p);
         if (ev.t === "damage") { sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("hit"); } else sfx("twinkle", 0.5, 1.3);
-        await sleep(0.7); break;
+        await sleep(1.1); break;
       }
       case "effect": {
         const dc = dcs.get(ev.uid);
-        showShowcase(dc, 1.0); flash(cardPos(dc), 0xc8a8ff, 0.2, 0.7); sfx("shimmer", 0.5, 1.2);
+        flash(cardPos(dc), 0xc8a8ff, 0.2, 0.7); sfx("shimmer", 0.5, 1.2);
+        lastSource = dc.def.name;
         say(`${ev.p === 0 ? "Your" : "Opponent's"} ${dc.def.name} activates its effect`, ev.p);
         if (ev.target != null) flash(cardPos(dcs.get(ev.target)), 0xff9ad0, 0.18, 0.9);
-        await sleep(1.0); break;
+        await holdShowcase(dc, ev.p, "triggers"); break;
       }
       case "equip": {
         const t = dcs.get(ev.target), at = cardPos(t);
@@ -622,13 +690,15 @@ export function createDuelScene(env) {
       case "search": {
         const dc = dcs.get(ev.uid);
         vMove(ev.uid, "hand", -1, { faceUp: false }); retarget();
-        showShowcase(dc, 1.1); sfx("twinkle", 0.5, 1.2);
+        sfx("twinkle", 0.5, 1.2);
         say(`${ev.p === 0 ? "You add" : "Opponent adds"} ${dc.def.name} to ${ev.p === 0 ? "your" : "their"} hand`, ev.p);
-        await sleep(1.0); break;
+        showShowcase(dc, 1.6, null); showText.visible = false;
+        await sleep(1.6); break;
       }
       case "win": break;
     }
   }
+  let lastSource = "";                                // what caused the latest damage, so the life points don't just drop
   let recentAI = [];                                  // what the opponent did on its turn, shown when you are asked again
   function say(text, p = null) {
     if (p === 1) recentAI.push(text.replace(/^Opponent /, "").replace(/^[a-z]/, (c) => c.toUpperCase()));
@@ -645,10 +715,19 @@ export function createDuelScene(env) {
     r(a);
   }
 
+  /** Picks the variant of an action when there is more than one way (tributes, targets), else just does it. */
+  function pickVariant(uid, vs) {
+    const need = vs[0].tributes ? vs[0].tributes.length : 0;
+    if (vs.length === 1) { submit(vs[0]); return; }
+    if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
+    if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
+    submit(vs[0]);
+  }
+
   function itemsFor() {
     const items = [];
     const m = ui.mode, L = ui.legal;
-    const cancel = { text: "Cancel", tone: "glass", icon: "back", run: () => { ui.mode = null; ui.sel = null; closeViewer(); refreshUI(); } };
+    const cancel = { text: "Cancel", tone: "glass", icon: "back", where: "card", run: () => { ui.mode = null; ui.sel = null; closeViewer(); refreshUI(); } };
     if (m && m.kind === "choice") return [];                                  // (the prompt strip says what to tap)
     if (ui.moveMat) {
       return [{ text: "Done", tone: "primary", run: () => { ui.moveMat = false; matHit.visible = false; refreshUI(); } },
@@ -657,38 +736,39 @@ export function createDuelScene(env) {
     if (m && (m.kind === "tribute" || m.kind === "target")) return [cancel];     // (the prompt strip says what to tap)
     if (m && m.kind === "attack") {
       const direct = L.find((a) => a.type === "attack" && a.uid === m.uid && a.target === null);
-      return [...(direct ? [{ text: "Direct attack", tone: "primary", run: () => submit(direct) }] : []), cancel];
+      return [...(direct ? [{ text: "Direct attack", tone: "primary", where: "card", run: () => submit(direct) }] : []), cancel];
     }
     if (s.discarding) return [];
     const uid = ui.sel;
-    if (uid != null) {
+    if (uid != null) {                                                          // what this card can do: right next to it
       const own = L.filter((a) => a.uid === uid);
       const group = (type) => own.filter((a) => a.type === type);
-      const pickVariant = (vs, mode) => {
-        const need = vs[0].tributes ? vs[0].tributes.length : 0;
-        if (vs.length === 1) { submit(vs[0]); return; }
-        if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
-        if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
-        submit(vs[0]);
-      };
-      const def = dcs.get(uid).def;
-      if (group("summon").length) items.push({ text: "Summon", tone: "primary", run: () => pickVariant(group("summon")) });
-      if (group("set").length) items.push({ text: "Set", run: () => pickVariant(group("set")) });
-      if (group("setST").length) items.push({ text: "Set", run: () => submit(group("setST")[0]) });
-      if (group("activate").length) items.push({ text: "Activate", tone: "primary", run: () => pickVariant(group("activate")) });
-      if (group("flipSummon").length) items.push({ text: "Flip Summon", tone: "primary", run: () => submit(group("flipSummon")[0]) });
-      if (group("changePos").length) { const pos = dcs.get(uid).v.pos; items.push({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
+      const c = (it) => items.push({ where: "card", ...it });
+      if (group("summon").length) c({ text: "Summon", tone: "primary", run: () => pickVariant(uid, group("summon")) });
+      if (group("set").length) c({ text: "Set", run: () => pickVariant(uid, group("set")) });
+      if (group("setST").length) c({ text: "Set", run: () => submit(group("setST")[0]) });
+      if (group("activate").length) c({ text: "Activate", tone: "primary", run: () => pickVariant(uid, group("activate")) });
+      if (group("flipSummon").length) c({ text: "Flip Summon", tone: "primary", run: () => submit(group("flipSummon")[0]) });
+      if (group("changePos").length) { const pos = dcs.get(uid).v.pos; c({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
       const atks = group("attack");
-      if (atks.length) items.push({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
-      if (def && items.length === 0) items.push({ text: "No moves for this card", run: () => {} });
+      if (atks.length) c({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
+      if (items.length === 0) c({ text: "Nothing to do with this card now", run: () => {} });
+      items.push(cancel);
     }
-    if (s.prio) items.push({ text: "Pass", tone: "glass", run: () => submit({ type: "pass" }) });
+    if (s.prio) {                                                               // a response window: the choice is in the middle
+      const seen = new Set();
+      for (const a of L) {
+        if (a.type !== "activate" || seen.has(a.uid)) continue;
+        seen.add(a.uid);
+        items.push({ where: "center", text: `Activate ${dcs.get(a.uid).def.name}`, tone: "primary", run: () => pickVariant(a.uid, L.filter((x) => x.type === "activate" && x.uid === a.uid)) });
+      }
+      items.push({ where: "center", text: "Pass", tone: "glass", run: () => submit({ type: "pass" }) });
+    }
     for (const a of L) {
       if (a.type === "toBattle") items.push({ text: "Battle Phase", tone: "glass", icon: "right", run: () => submit(a) });
       else if (a.type === "toMain2") items.push({ text: "Main Phase 2", tone: "glass", icon: "right", run: () => submit(a) });
       else if (a.type === "endTurn") items.push({ text: "End Turn", tone: "primary", run: () => submit(a) });
     }
-    if (uid != null) items.push(cancel);
     return items;
   }
 
@@ -735,7 +815,8 @@ export function createDuelScene(env) {
     } else if (ui.mode?.kind === "choice") ui.mode = null;
     if (ui.sel != null && !ui.legal.some((a) => a.uid === ui.sel) && !ui.mode) ui.sel = null;
     const items = awaiting || ui.moveMat ? [...itemsFor(), ...viewerItems()] : [];
-    setButtons(items);
+    if (holding) items.push({ where: "center", text: "Continue", tone: "primary", icon: "right", run: () => { skipHold = true; } });
+    setButtons(items, s.prio && awaiting && !ui.mode ? describePrompt() : null);
     if (awaiting || ui.moveMat) { self.humanTurnPrompt = true; const [a, b] = describePrompt(); setPrompt(a, b); } else self.humanTurnPrompt = false;
   }
 
@@ -883,7 +964,7 @@ export function createDuelScene(env) {
   function fail(e) {
     awaiting = false; self.humanTurnPrompt = true;
     setPrompt("Something went wrong in the duel", String((e && e.message) || e).slice(0, 90));
-    setButtons([{ text: "Start a new duel", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined }) }, { text: "Back to menu", run: () => env.leave() }]);
+    setButtons([{ where: "center", text: "Start a new duel", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined }) }, { where: "center", text: "Back to menu", run: () => env.leave() }]);
   }
   async function finish() {
     const mine = s.winner === 0, draw = s.winner === -1;
@@ -892,15 +973,15 @@ export function createDuelScene(env) {
     if (mine) { burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win"); }
     else { sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose"); }
     setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", s.winReason === "deckout" ? "A deck ran out of cards" : "");
-    setButtons([{ text: "Rematch", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined, first: 1 - s.first }) },
-      { text: "Back to menu", run: () => env.leave() }]);
+    setButtons([{ where: "center", text: "Rematch", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined, first: 1 - s.first }) },
+      { where: "center", text: "Back to menu", run: () => env.leave() }]);
     self.over = true;
   }
 
   self.targets = () => {
     if (!self.active) return [];
     const out = [];
-    for (const b of [...btns, ...Object.values(sysBtns)]) if (b.interactive()) out.push(b.face);
+    for (const b of allButtons()) if (b.interactive()) out.push(b.face);
     if (ui.moveMat) { out.push(matHit); return out; }
     for (const c of viewerCards) out.push(c.mesh);
     for (const dc of dcs.values()) if (dc.group.visible) out.push(dc.front, dc.back);
@@ -959,8 +1040,9 @@ export function createDuelScene(env) {
     for (const p of Object.values(piles)) { root.remove(p.group, p.count); UI.disposeTree(p.group); UI.disposeTree(p.count); }
     for (const k of Object.keys(piles)) delete piles[k];
     for (const f of faces.values()) { f.mats.clear(); }
+    holding = false; skipHold = false; lastShow = null; lastSource = "";
     s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.moveMat = false; matHit.visible = false; inspUid = null;
-    banner.visible = false; showcase.visible = false;
+    banner.visible = false; showGroup.visible = false;
     if (!keepActive) { self.active = false; root.visible = false; }
   };
 
@@ -968,7 +1050,21 @@ export function createDuelScene(env) {
   self.update = (dt, time, head) => {
     if (!self.active) return;
     for (const x of [...sleepers]) { x.t -= dt; if (x.t <= 0) { sleepers.splice(sleepers.indexOf(x), 1); x.res(); } }
-    for (const b of [...btns, ...Object.values(sysBtns)]) b.update(dt, time);
+    for (const b of allButtons()) b.update(dt, time);
+    // the card menu floats beside the selected card and faces you; the decision menu hangs over the middle of the mat
+    const anchor = ui.mode && ui.mode.uid != null ? dcs.get(ui.mode.uid) : ui.sel != null ? dcs.get(ui.sel) : null;
+    if (anchor && cardMenu.btns.some((b) => b.shown)) {
+      const c = anchor.cur, inHand = anchor.v.loc === "hand";
+      const lim = inHand ? 0.5 : 0.15, tx = Math.max(-lim, Math.min(lim, c.x)), ty = inHand ? 0.2 : 0.05, tz = inHand ? c.z - 0.02 : c.z + (anchor.v.ctrl === 0 ? 0.085 : -0.085);
+      const g = cardMenu.group;
+      if (!g.userData.placed) { g.position.set(tx, ty, tz); g.userData.placed = true; } else g.position.set(smooth(g.position.x, tx, dt, 14), smooth(g.position.y, ty, dt, 14), smooth(g.position.z, tz, dt, 14));
+      g.lookAt(head);
+    } else cardMenu.group.userData.placed = false;
+    if (centerCount) {
+      centerMenu.group.position.set(0, 0.06, 0.25);
+      centerMenu.group.lookAt(head);
+      centerTitle.position.set(0, centerCount * centerMenu.step + 0.02, 0);
+    }
     const armed = env.now() < exitArmed;
     if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
     const spTxt = fast ? "Speed ×2" : "Speed ×1";
@@ -1035,14 +1131,14 @@ export function createDuelScene(env) {
       banner.scale.setScalar(0.85 + 0.15 * Math.min(1, banner.material.opacity));
       if (bannerT <= 0 && banner.material.opacity < 0.02) banner.visible = false;
     }
-    if (showcase.visible) {
+    if (showGroup.visible) {
       showcaseT -= dt;
       const k = showcaseT > 0.2 ? 1 : 0;
-      showcase.scale.setScalar(smooth(showcase.scale.x, k ? 1 : 0.5, dt, 10));
+      showGroup.scale.setScalar(smooth(showGroup.scale.x, k ? 0.78 : 0.4, dt, 10));
       showcase.material.opacity = smooth(showcase.material.opacity ?? 1, k, dt, 12);
       showcase.material.uniforms.uFade.value = 1 - showcase.material.opacity;
       updateTilt(showcase, head, time);
-      if (showcaseT <= 0 && showcase.scale.x < 0.55) showcase.visible = false;
+      if (showcaseT <= 0 && showGroup.scale.x < 0.45) showGroup.visible = false;
     }
     if (inspCard.visible) updateTilt(inspCard, head, time);
     for (const c of viewerCards) c.mesh.scale.setScalar(smooth(c.mesh.scale.x, c.owner.hoverAt > time - 0.12 ? 1.1 : 1, dt, 12));
@@ -1059,7 +1155,7 @@ export function createDuelScene(env) {
 
   // for tests
   self.debug = {
-    get ui() { return ui; }, get s() { return s; }, dcs, piles, btns, sys: sysBtns, matHit, root, viewerCards, submit, refreshUI,
+    get ui() { return ui; }, get s() { return s; }, dcs, piles, get btns() { return [...btns, ...cardMenu.btns, ...centerMenu.btns]; }, sys: sysBtns, matHit, show: showGroup, showText, get holding() { return holding; }, root, viewerCards, submit, refreshUI,
     pending: () => ({ awaiting, ui: { ...ui, legal: ui.legal.length } }),
     suggest: () => chooseAction(s),
     /** Test helpers: put a card somewhere (the scene shows it at once), clear a hand, and re-read the engine's state. */

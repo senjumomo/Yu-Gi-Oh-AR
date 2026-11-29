@@ -33,8 +33,8 @@ const uiState = () => h.hook(() => { const d = __packvr.duel.debug; return { awa
 async function click(pt, label) {
   if (!pt) throw new Error("nothing to click for " + label);
   await h.page.mouse.move(pt.x, pt.y);
-  await h.sleep(70);
-  await h.page.mouse.down(); await h.sleep(40); await h.page.mouse.up();
+  await h.sleep(160);                                   // (let a frame see the hover first: the test renderer is slow)
+  await h.page.mouse.down(); await h.sleep(60); await h.page.mouse.up();
   await h.sleep(120);
 }
 
@@ -269,6 +269,36 @@ ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 0, "J.
 await h.shot("5j-control");
 await clickBtn("End Turn"); await h.sleep(1500);
 ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 1, "J. it goes back to its owner at the End Phase");
+
+// L. The options appear ON the card you tap (not on a bar at the side)
+await scenario("37");
+const oxL = await place(0, "battle_ox", "hand");
+await h.sleep(500);
+await clickCard(oxL); await h.sleep(500);
+const cardPt = await where.card(oxL), summonPt = await where.button("Summon");
+ok(!!summonPt && Math.hypot(summonPt.x - cardPt.x, summonPt.y - cardPt.y) < 260, `L. Summon appears next to the tapped card (${summonPt ? Math.round(Math.hypot(summonPt.x - cardPt.x, summonPt.y - cardPt.y)) : "?"} px away)`);
+ok(!!(await where.button("Cancel")), "L. so does Cancel");
+await clickBtn("Cancel"); await h.sleep(400);
+ok(!(await where.button("Summon")), "L. Cancel closes the menu");
+
+// M. An activation is shown big with its text, held long enough to read, with Continue to move on and "Last move" to see it again
+await scenario("38");
+const pot = await place(0, "pot_of_greed", "hand");
+await h.sleep(500);
+await clickCard(pot); await clickBtn("Activate");
+await h.wait(() => __packvr.duel.debug.holding, null, "the activation to be shown", 20000);
+ok(await h.hook(() => __packvr.duel.debug.show.visible && __packvr.duel.debug.showText.visible), "M. the activated card is shown large, with its text");
+ok(!!(await where.button("Continue")), "M. there is a Continue button");
+await h.sleep(300); await h.shot("6m-showcase");
+await clickBtn("Continue");
+await h.wait(() => !__packvr.duel.debug.holding, null, "Continue to skip ahead", 20000);
+ok(true, "M. Continue skips ahead");
+await waitAsk("asked again");
+const lastBtn = await h.hook(() => { const d = __packvr.duel.debug, b = Object.values(d.sys).find((q) => q.st.text === "Last move"); return b ? d.screenOf(b.face, __packvr.camera) : null; });
+await click(lastBtn, "Last move");
+await h.wait(() => __packvr.duel.debug.holding, null, "Last move shows it again", 20000);
+ok(true, "M. 'Last move' shows the latest activation again");
+await clickBtn("Continue"); await h.sleep(500);
 
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
