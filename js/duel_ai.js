@@ -29,6 +29,7 @@ export function chooseAction(s) {
       const id = nameOf(s, a.uid);
       if (id === 'pot_of_greed') return a;
       if (id === 'polymerization') return a;
+      if (id === 'chaos_form') return a;
       if (id === 'raigeki' && oppMons.length && oppMons.length >= myMons.length) return a;
       if (id === 'dark_hole' && oppMons.length > myMons.length) return a;
       if (id === 'fissure' && oppUp.length) return a;
@@ -133,7 +134,7 @@ export function chooseAction(s) {
 function cardValue(s, uid) {
   const c = s.cards[uid], d = def(c);
   if (d.kind === 'monster') return d.atk / 1000;
-  const keep = { pot_of_greed: 5, polymerization: 4, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, bottomless_trap_hole: 3, heavy_storm: 3,
+  const keep = { pot_of_greed: 5, polymerization: 4, chaos_form: 4, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, bottomless_trap_hole: 3, heavy_storm: 3,
     change_of_heart: 5, graceful_charity: 4, legendary_sword: 1.5, dragon_treasure: 1.5 };
   return keep[c.id] || 2;
 }
@@ -176,7 +177,8 @@ function chooseChoice(s, p, acts) {
   if (ch.kind === 'hand') return by((c) => -cardValue(s, c.uid));                         // discard the least useful
   if (ch.kind === 'deck') return by((c) => def(c).atk - (def(c).level > 4 ? 900 : 0));     // search for the best monster we can summon
   if (ch.kind === 'extra') return by((c) => def(c).atk || 0);                             // summon strongest Fusion Monster
-  if (ch.kind === 'material') return acts[0];                                             // any valid material
+  if (ch.kind === 'ritual') return by((c) => def(c).atk || 0);                            // summon strongest Ritual Monster
+  if (ch.kind === 'material' || ch.kind === 'tribute') return acts[0];                    // any valid material / tribute
   // a trigger's target: Man-Eater Bug / Hane-Hane. Go for their strongest monster; if there is only ours, our weakest.
   const theirs = acts.filter((a) => s.cards[a.uid].ctrl !== p);
   if (theirs.length) return [...theirs].sort((a, b) => seenAtk(s.cards[b.uid]) - seenAtk(s.cards[a.uid]))[0];

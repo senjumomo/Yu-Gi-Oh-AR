@@ -50,8 +50,9 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 
 ### 2. Engine features the later sets need (one at a time, each with tests; coordinate before touching `duel_engine.js`)
 - [x] **Extra Deck + Fusion Summon** (Polymerization and all 25 Fusion Monsters from Legend of Blue Eyes & Metal Raiders): a 15-card Extra Deck per player, a zone on the mat, Fusion Summon from hand/field using the listed materials, deck builder & validation support, YDK #extra import/export.
+- [x] **Ritual Summon** (Chaos Form, Blue-Eyes Chaos MAX Dragon, Blue-Eyes Chaos Dragon): Main Deck ritual monsters (cannot Normal Summon/Set), ritual tribute combination solver, hand/field tribute & GY banish, indestructible & target immunity flags, double piercing damage.
 - **Counter Traps / spell speed 3**, **Continuous Spell/Trap** effects that trigger each turn, **once-per-turn** limits, monster **Quick effects** and **Ignition effects** (activate from the field in Main Phase).
-- **Ritual Summon**, **Special Summon from hand/Deck conditions**, **Gemini/Spirit/Union** monsters, **Toon**.
+- **Special Summon from hand/Deck conditions**, **Gemini/Spirit/Union** monsters, **Toon**.
 - **Damage Step / battle timing** (currently simplified: no responses between damage calculation and the end of battle).
 
 ### 3. Quality and polish (any time, pure scene/UI work; do not combine with engine work)

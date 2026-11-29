@@ -194,7 +194,10 @@ export function searchToHand(s, uid) {
 }
 export function destroy(s, uid) {
   const c = s.cards[uid];
-  if (c && (c.loc === 'mz' || c.loc === 'sz')) sendToGy(s, uid, 'destroy');
+  if (!c) return;
+  const d = def(c);
+  if (c.faceUp && d.effect?.indestructible) return;
+  if (c.loc === 'mz' || c.loc === 'sz') sendToGy(s, uid, 'destroy');
 }
 export function draw(s, p, n = 1) {
   for (let i = 0; i < n; i++) {
@@ -379,6 +382,96 @@ export function fusionSummon(s, fusionUid, p, matUids, pos = 'atk') {
   return true;
 }
 
+export function availableRitualTributes(s, p, allowGyBlueEyes = false, excludeUids = []) {
+  const inHand = s.players[p].hand.filter((u) => !excludeUids.includes(u) && def(s.cards[u])?.kind === 'monster');
+  const onField = s.players[p].mz.filter((u) => u != null && !excludeUids.includes(u));
+  const pool = [...inHand, ...onField];
+  if (allowGyBlueEyes) {
+    const fromGy = s.players[p].gy.filter((u) => {
+      if (excludeUids.includes(u)) return false;
+      const d = def(s.cards[u]);
+      if (!d) return false;
+      return d.id === 'blue_eyes_white_dragon' || d.name === 'Blue-Eyes White Dragon' || d.id === 'dark_magician' || d.name === 'Dark Magician';
+    });
+    pool.push(...fromGy);
+  }
+  return pool;
+}
+
+export function findRitualTributeCombo(cards, tributeUids, reqLevel, exact = true, hasFreeMZ = true) {
+  if (!tributeUids || !tributeUids.length) return null;
+  const pool = tributeUids.map((u) => ({ uid: u, card: cards[u], level: def(cards[u])?.level || 0 }));
+
+  function search(idx, currentUids, currentSum, hasField) {
+    if (exact ? currentSum === reqLevel : currentSum >= reqLevel) {
+      if (!hasFreeMZ && !hasField) return null;
+      return currentUids;
+    }
+    if (currentSum > reqLevel && exact) return null;
+    for (let i = idx; i < pool.length; i++) {
+      const item = pool[i];
+      if (item.level <= 0) continue;
+      const res = search(
+        i + 1,
+        [...currentUids, item.uid],
+        currentSum + item.level,
+        hasField || item.card.loc === 'mz'
+      );
+      if (res) return res;
+    }
+    return null;
+  }
+  return search(0, [], 0, false);
+}
+
+export function getValidNextRitualTributes(cards, tributePool, reqLevel, chosenUids = [], exact = true, hasFreeMZ = true) {
+  const remaining = tributePool.filter((u) => !chosenUids.includes(u));
+  const currentSum = chosenUids.reduce((acc, u) => acc + (def(cards[u])?.level || 0), 0);
+  const alreadyHasField = chosenUids.some((u) => cards[u]?.loc === 'mz');
+  const needed = reqLevel - currentSum;
+  if (needed <= 0) return [];
+
+  const valid = [];
+  for (const candidateUid of remaining) {
+    const candCard = cards[candidateUid];
+    const candLevel = def(candCard)?.level || 0;
+    if (candLevel <= 0) continue;
+    if (candLevel > needed && exact) continue;
+
+    const nextRemaining = remaining.filter((u) => u !== candidateUid);
+    const subReq = needed - candLevel;
+    const canFulfill = subReq === 0
+      ? (hasFreeMZ || alreadyHasField || candCard.loc === 'mz')
+      : findRitualTributeCombo(cards, nextRemaining, subReq, exact, hasFreeMZ || alreadyHasField || candCard.loc === 'mz') != null;
+
+    if (canFulfill) {
+      valid.push(candidateUid);
+    }
+  }
+  return valid;
+}
+
+export function ritualSummon(s, ritualUid, p, matUids, pos = 'atk') {
+  for (const u of matUids) {
+    const c = s.cards[u];
+    if (!c) continue;
+    if (c.loc === 'gy') banish(s, u);
+    else sendToGy(s, u, 'tribute');
+  }
+  const c = s.cards[ritualUid];
+  const z = freeIdx(s.players[p].mz);
+  if (z < 0) return false;
+  detach(s, c);
+  attach(s, c, 'mz', z, p);
+  c.faceUp = true;
+  c.pos = pos;
+  c.summonTurn = s.turn;
+  c.attacked = false;
+  c.posChanged = false;
+  emit(s, { t: 'ritualSummon', uid: ritualUid, p, materials: [...matUids], pos, zone: z });
+  return true;
+}
+
 function setWinner(s, w, why) {
   if (s.winner == null) { s.winner = w; s.winReason = why; emit(s, { t: 'win', winner: w, reason: why }); }
 }
@@ -398,7 +491,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -475,7 +568,13 @@ function canStart(s, p, c, ev, minSpeed) {
 function activationsFor(s, p, c, ev, minSpeed) {
   if (!canStart(s, p, c, ev, minSpeed)) return [];
   const e = def(c).effect;
-  if (e.targets) return e.targets(H, s, p, c).map((t) => ({ type: 'activate', uid: c.uid, target: t }));
+  if (e.targets) {
+    const valid = e.targets(H, s, p, c).filter((t) => {
+      const tc = s.cards[t];
+      return !(tc && tc.ctrl !== p && tc.faceUp && def(tc).effect?.targetImmune);
+    });
+    return valid.map((t) => ({ type: 'activate', uid: c.uid, target: t }));
+  }
   return [{ type: 'activate', uid: c.uid }];
 }
 function responses(s, p) {
@@ -501,6 +600,7 @@ export function legalActions(s) {
     for (const uid of me.hand) {
       const c = s.cards[uid], d = def(c);
       if (d.kind === 'monster') {
+        if (d.sub === 'ritual') continue;
         if (me.normalSummoned) continue;
         for (const tr of tributeSets(s, p, tributesNeeded(d.level))) {
           if (freeMZ(s, p) + tr.length < 1) continue;
@@ -704,7 +804,10 @@ function startTrigger(s) {
   const e = def(c).effect;
   if (!e || (t.kind === 'sentToGy' && c.loc !== 'gy')) return;
   if (e.targets) {
-    const opts = e.targets(H, s, t.ctrl, c);
+    const opts = e.targets(H, s, t.ctrl, c).filter((u) => {
+      const tc = s.cards[u];
+      return !(tc && tc.ctrl !== t.ctrl && tc.faceUp && def(tc).effect?.targetImmune);
+    });
     if (!opts.length) return;
     s.choice = { player: t.ctrl, kind: 'target', options: opts, count: 1, picked: [], stage: 'trigger', trig: t, uid: t.uid, link: null };
     return;
@@ -743,7 +846,11 @@ function finishAttack(s) {
   } else {
     const D = dfn(t);
     emit(s, { t: 'battle', attacker: a.uid, target: t.uid, A, T: D, defense: true });
-    if (A > D) destroyBattle(s, t);
+    if (A > D) {
+      destroyBattle(s, t);
+      const mult = def(a).effect?.piercing || (def(a).effect?.pierce ? 1 : 0);
+      if (mult > 0) damage(s, tctrl, (A - D) * mult);
+    }
     else if (A < D) damage(s, a.ctrl, D - A);
   }
 }

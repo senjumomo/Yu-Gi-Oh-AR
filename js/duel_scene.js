@@ -718,6 +718,16 @@ export function createDuelScene(env) {
         burst(pos, { count: 42, color: 0xdf88ff, speed: 0.35 }); env.pulse(0.4, 40);
         await sleep(0.35); break;
       }
+      case "ritualSummon": {
+        vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos, ctrl: ev.p }); retarget();
+        sfx("shimmer", 0.6, 1.2); env.sound.ui("place");
+        say(`${ev.p === 0 ? "You Ritual Summon" : "Opponent Ritual Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
+        await sleep(0.35);
+        const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
+        flash(pos, 0x3498db, 0.25, 0.7);
+        burst(pos, { count: 42, color: 0x3498db, speed: 0.35 }); env.pulse(0.4, 40);
+        await sleep(0.35); break;
+      }
       case "set":
         vMove(ev.uid, "mz", ev.zone, { faceUp: false, pos: "def", ctrl: ev.p }); retarget();
         sfx("flip", 0.5, 1.1); env.sound.ui("place"); say(`${ev.p === 0 ? "You set" : "Opponent sets"} a monster`, ev.p); await sleep(0.5); break;

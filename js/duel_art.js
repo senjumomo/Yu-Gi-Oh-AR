@@ -135,7 +135,7 @@ export function drawMat() {
 }
 
 // ---- A generated card face ------------------------------------------------------------------------------------------
-const FRAME = { normal: ["#d9b44a", "#8a6a1c"], fusion: ["#9b59b6", "#5b2c6f"], spell: ["#2fb592", "#126650"], trap: ["#b9569a", "#6a2056"] };
+const FRAME = { normal: ["#d9b44a", "#8a6a1c"], fusion: ["#9b59b6", "#5b2c6f"], ritual: ["#2980b9", "#1a5276"], spell: ["#2fb592", "#126650"], trap: ["#b9569a", "#6a2056"] };
 
 /** A 400 × 583 canvas showing [def] (name, level, ATK/DEF, effect text) in a made-up frame. */
 export function drawCardFace(def, extra = {}) {
@@ -143,7 +143,7 @@ export function drawCardFace(def, extra = {}) {
   const cv = document.createElement("canvas");
   cv.width = W; cv.height = H;
   const x = cv.getContext("2d");
-  const frameKey = def.sub === "fusion" ? "fusion" : def.kind === "monster" ? "normal" : def.kind;
+  const frameKey = def.sub === "fusion" ? "fusion" : def.sub === "ritual" ? "ritual" : def.kind === "monster" ? "normal" : def.kind;
   const [c1, c2] = FRAME[frameKey] || FRAME.normal;
   const g = x.createLinearGradient(0, 0, W, H);
   g.addColorStop(0, c1); g.addColorStop(1, c2);

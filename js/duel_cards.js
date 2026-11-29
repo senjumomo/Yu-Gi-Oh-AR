@@ -24,6 +24,9 @@ function trap(id, name, text, effect) {
 function fusionMonster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH', materials = [], effect = null, text = '') {
   CARDS[id] = { id, name, kind: 'monster', sub: 'fusion', level, atk, def, type, attr, materials, ...(effect ? { effect, text } : {}) };
 }
+function ritualMonster(id, name, level, atk, def, type = 'Dragon', attr = 'DARK', effect = null, text = '') {
+  CARDS[id] = { id, name, kind: 'monster', sub: 'ritual', level, atk, def, type, attr, ...(effect ? { effect, text } : {}) };
+}
 
 // ---- Monsters (all vanilla: Normal Monsters only, no effects) -------------------------------------------------
 monster('celtic_guardian', 'Celtic Guardian', 4, 1400, 1200, 'Warrior', 'EARTH');
@@ -415,6 +418,72 @@ fusionMonster('punished_eagle', 'Punished Eagle', 6, 2100, 1800, 'Winged Beast',
 fusionMonster('cyber_saurus', 'Cyber Saurus', 5, 1800, 1400, 'Machine', 'EARTH', ['Blast Juggler', 'Two-Headed King Rex']);
 fusionMonster('rabid_horseman', 'Rabid Horseman', 6, 2000, 1700, 'Beast-Warrior', 'EARTH', ['Battle Ox', 'Mystic Horseman']);
 fusionMonster('labyrinth_tank', 'Labyrinth Tank', 7, 2400, 2400, 'Machine', 'DARK', ['Giga-Tech Wolf', 'Cannon Soldier']);
+
+// ---- Ritual Spell & Monsters ----------------------------------------------------------------------------------
+spell('chaos_form', 'Chaos Form', 'normal',
+  'This card can be used to Ritual Summon any "Chaos" or "Black Luster Soldier" Ritual Monster. You must also Tribute monsters from your hand or field, and/or banish "Blue-Eyes White Dragon" or "Dark Magician" from your GY, whose total Levels equal the Level of the Chaos or "Black Luster Soldier" Ritual Monster you Ritual Summon.', {
+    speed: 1,
+    canActivate: (H, s, ctrl) => {
+      const hasFree = H.freeMZ(s, ctrl) > 0;
+      return s.players[ctrl].hand.some((u) => {
+        const d = H.def(s.cards[u]);
+        if (!d || d.sub !== 'ritual' || (!d.name.includes('Chaos') && !d.name.includes('Black Luster Soldier'))) return false;
+        const pool = H.availableRitualTributes(s, ctrl, true, [u]);
+        return H.findRitualTributeCombo(s.cards, pool, d.level, true, hasFree) != null;
+      });
+    },
+    resolve: (H, s, link) => {
+      const hasFree = H.freeMZ(s, link.ctrl) > 0;
+      const opts = s.players[link.ctrl].hand.filter((u) => {
+        const d = H.def(s.cards[u]);
+        if (!d || d.sub !== 'ritual' || (!d.name.includes('Chaos') && !d.name.includes('Black Luster Soldier'))) return false;
+        const pool = H.availableRitualTributes(s, link.ctrl, true, [u]);
+        return H.findRitualTributeCombo(s.cards, pool, d.level, true, hasFree) != null;
+      });
+      if (!opts.length) return;
+      H.ask(s, { player: link.ctrl, kind: 'ritual', options: opts, count: 1, stage: 'pickRitual', link });
+    },
+    stages: {
+      pickRitual: (H, s, link, picked) => {
+        const ritualUid = picked[0];
+        link.ritualUid = ritualUid;
+        link.pickedTributes = [];
+        const ritualDef = H.def(s.cards[ritualUid]);
+        if (!ritualDef) return;
+        const reqLevel = ritualDef.level;
+        link.reqLevel = reqLevel;
+        const pool = H.availableRitualTributes(s, link.ctrl, true, [ritualUid]);
+        const hasFree = H.freeMZ(s, link.ctrl) > 0;
+        const opts = H.getValidNextRitualTributes(s.cards, pool, reqLevel, [], true, hasFree);
+        if (!opts.length) return;
+        H.ask(s, { player: link.ctrl, kind: 'tribute', options: opts, count: 1, stage: 'pickTribute', link });
+      },
+      pickTribute: (H, s, link, picked) => {
+        const tribUid = picked[0];
+        link.pickedTributes.push(tribUid);
+        const currentSum = link.pickedTributes.reduce((sum, u) => sum + (H.def(s.cards[u])?.level || 0), 0);
+        if (currentSum === link.reqLevel) {
+          H.ritualSummon(s, link.ritualUid, link.ctrl, link.pickedTributes);
+          return;
+        }
+        const pool = H.availableRitualTributes(s, link.ctrl, true, [link.ritualUid]);
+        const hasFree = H.freeMZ(s, link.ctrl) > 0;
+        const opts = H.getValidNextRitualTributes(s.cards, pool, link.reqLevel, link.pickedTributes, true, hasFree);
+        if (!opts.length) return;
+        H.ask(s, { player: link.ctrl, kind: 'tribute', options: opts, count: 1, stage: 'pickTribute', link });
+      },
+    },
+  });
+
+ritualMonster('blue_eyes_chaos_max_dragon', 'Blue-Eyes Chaos MAX Dragon', 8, 4000, 0, 'Dragon', 'DARK', {
+  indestructible: true,
+  targetImmune: true,
+  piercing: 2,
+}, 'You can Ritual Summon this card with "Chaos Form". Must be Ritual Summoned. Cannot be targeted, or destroyed by, an opponent\'s card effects. If this card attacks a Defense Position monster, inflict double piercing battle damage.');
+
+ritualMonster('blue_eyes_chaos_dragon', 'Blue-Eyes Chaos Dragon', 8, 3000, 0, 'Dragon', 'DARK', {
+  indestructible: true,
+}, 'You can Ritual Summon this card with "Chaos Form". Must be Ritual Summoned. Cannot be destroyed by your opponent\'s card effects.');
 
 // ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
 function deck(spec) {
@@ -845,6 +914,18 @@ const META = {
  "blue_eyes_ultimate_dragon": {
   "ygo": 23995346,
   "rarity": "Secret Rare"
+ },
+ "chaos_form": {
+  "ygo": 21082832,
+  "rarity": "Super Rare"
+ },
+ "blue_eyes_chaos_max_dragon": {
+  "ygo": 55410871,
+  "rarity": "Ultra Rare"
+ },
+ "blue_eyes_chaos_dragon": {
+  "ygo": 20654247,
+  "rarity": "Ultra Rare"
  }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

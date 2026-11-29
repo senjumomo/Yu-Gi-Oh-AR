@@ -200,10 +200,10 @@ function mrdDecks() {
 
 // ---- Structure Decks -----------------------------------------------------------------------------------------
 const STRUCTURE_DECKS = [
-  { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, sacrifice, and summon the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
-    'Blue-Eyes White Dragon': 3, 'Summoned Skull': 2, 'Curse of Dragon': 2, 'Battle Steer': 3,
-    '7 Colored Fish': 3, 'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 3, 'Man-Eater Bug': 2,
-    'Polymerization': 3, 'Dragon Treasure': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Graceful Charity': 1,
+  { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, ritual summon Chaos dragons, and fuse the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
+    'Blue-Eyes White Dragon': 3, 'Blue-Eyes Chaos MAX Dragon': 1, 'Blue-Eyes Chaos Dragon': 1, 'Summoned Skull': 2, 'Curse of Dragon': 1, 'Battle Steer': 2,
+    '7 Colored Fish': 2, 'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 2, 'Man-Eater Bug': 2,
+    'Chaos Form': 2, 'Polymerization': 3, 'Dragon Treasure': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Graceful Charity': 1,
     'Raigeki': 1, 'Dark Hole': 1, 'Change of Heart': 1,
     'Mirror Force': 1, 'Trap Hole': 2, 'Magic Cylinder': 1, 'Bottomless Trap Hole': 1 }, extra: {
     'Blue-Eyes Ultimate Dragon': 3 } },

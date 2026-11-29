@@ -28,7 +28,13 @@ export function pool(H, s, ctrl, self, sel = {}) {
     if (kind === 'monster') out.push(...H.monsters(s, p));
     else out.push(...H.spellTraps(s, p).filter((c) => (kind === 'spelltrap' || H.def(c).kind === kind)));
   }
-  return out.filter((c) => (!self || kind === 'monster' || c.uid !== self.uid) && (!sel.faceUp || c.faceUp) && (!sel.pos || c.pos === sel.pos) && (!sel.type || H.def(c).type === sel.type));
+  return out.filter((c) =>
+    (!self || kind === 'monster' || c.uid !== self.uid) &&
+    (!sel.faceUp || c.faceUp) &&
+    (!sel.pos || c.pos === sel.pos) &&
+    (!sel.type || H.def(c).type === sel.type) &&
+    !(sel.isTarget && c.ctrl !== ctrl && c.faceUp && H.def(c).effect?.targetImmune)
+  );
 }
 
 const ACT = {
@@ -50,7 +56,7 @@ export function fx(spec) {
   if (w && w.opp === 'attack') e.trigger = 'attackDeclared';
   if (w && w.opp === 'summon') e.trigger = 'summoned';
 
-  if (spec.target) e.targets = (H, s, ctrl, self) => pool(H, s, ctrl, self, spec.target).map((c) => c.uid);
+  if (spec.target) e.targets = (H, s, ctrl, self) => pool(H, s, ctrl, self, { ...spec.target, isTarget: true }).map((c) => c.uid);
 
   e.canActivate = (H, s, ctrl, self, ev) => {
     if (w && w.opp === 'attack' && !attackedByOpponent(s, ctrl, ev)) return false;
@@ -58,7 +64,7 @@ export function fx(spec) {
       const c = ev && ev.kind === 'summoned' && s.cards[ev.uid];
       if (!c || c.loc !== 'mz' || c.ctrl === ctrl || H.atk(c) < (w.minAtk || 0)) return false;
     }
-    if (sel && !spec.trigger && !pool(H, s, ctrl, self, sel).length) return false;
+    if (sel && !spec.trigger && !pool(H, s, ctrl, self, spec.target ? { ...sel, isTarget: true } : sel).length) return false;
     if (spec.draw && s.players[ctrl].deck.length < spec.draw) return false;
     if (spec.equip && !H.monsters(s, ctrl).some((c) => c.faceUp && H.def(c).type === spec.equip.type)) return false;
     return true;
