@@ -8,6 +8,8 @@ import { createFx, makeSoftGlow, makeTearGuide, makeSpinner, starTexture } from 
 import { Sound } from "./sound.js";
 import { createDuelScene } from "./duel_scene.js";
 import { STARTER_DECKS } from "./duel_cards.js";
+import { loadVanilla } from "./decklib.js";
+import { initDeckUI } from "./deckui.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -34,7 +36,7 @@ const FX_PINNED = params.has("fx") ? Math.max(0, Math.min(2, +params.get("fx")))
 
 const sound = new Sound();
 sound.muted = prefs.get("muted", "0") === "1";
-const state = { activity: "packs", deck: "dragons_and_warriors", phase: "menu", sets: [], chosen: null, set: null, cards: [], pulls: [], idx: 0, rate: null, mode: null,
+const state = { activity: "packs", phase: "menu", sets: [], chosen: null, set: null, cards: [], pulls: [], idx: 0, rate: null, mode: null,
   year: null, shelfStart: 0, token: 0 };
 
 // --- three.js setup ---------------------------------------------------------------------------------
@@ -1201,10 +1203,15 @@ function startDuel() {
     camera.position.set(0, 1.3, 0.2);
     camera.lookAt(0, 0.72, -0.5);
   }
-  const mine = STARTER_DECKS[state.deck] || STARTER_DECKS.dragons_and_warriors;
-  const theirs = state.deck === "dragons_and_warriors" ? STARTER_DECKS.spellcasters_and_fiends : STARTER_DECKS.dragons_and_warriors;
+  // Your deck and the opponent's come from the deck screens (or ?mydeck= / ?oppdeck= with a deck id, for tests).
+  const mine = (params.get("mydeck") && decksUI?.byId(params.get("mydeck"))) || decksUI?.mine();
+  const seedParam = params.get("seed");
+  const rng = seedParam ? (() => { let a = +seedParam | 0; return () => { a = (a + 0x6d2b79f5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }; })() : Math.random;   // (?seed= makes "Surprise me" repeatable)
+  const theirs = (params.get("oppdeck") && decksUI?.byId(params.get("oppdeck"))) || decksUI?.opponent(rng);
+  const fallback = [STARTER_DECKS.dragons_and_warriors.cards, STARTER_DECKS.spellcasters_and_fiends.cards];
+  const mineCards = mine ? mine.cards : fallback[0], theirCards = theirs ? theirs.cards : fallback[1];
   const seed = params.get("seed");
-  duel.start({ deckCards: [mine.cards, theirs.cards], auto: params.has("autoduel"), seed: seed ? +seed : undefined, first: params.has("first") ? +params.get("first") : undefined });
+  duel.start({ deckCards: [mineCards, theirCards], names: [mine?.name, theirs?.name], auto: params.has("autoduel"), seed: seed ? +seed : undefined, first: params.has("first") ? +params.get("first") : undefined });
 }
 
 function showMenu(show) { $("menu").style.display = show ? "flex" : "none"; }
@@ -1302,23 +1309,12 @@ function setActivity(a) {
   $("duelPick").style.display = a === "duel" ? "block" : "none";
   $("enterAR").textContent = a === "duel" ? "Duel in AR" : "Enter AR";
 }
-function fillDecks() {
-  const box = $("myDecks");
-  box.innerHTML = "";
-  for (const [id, d] of Object.entries(STARTER_DECKS)) {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "deck" + (id === state.deck ? " sel" : ""); b.dataset.id = id;
-    b.innerHTML = "<b></b><small></small>";
-    b.children[0].textContent = d.name; b.children[1].textContent = `${d.cards.length} cards · the AI plays the other deck`;
-    b.addEventListener("click", () => { state.deck = id; prefs.set("deck", id); fillDecks(); });
-    box.appendChild(b);
-  }
-}
+let decksUI = null;                                      // the deck screens (carousel + builder), once the card list has loaded
 
 async function init() {
-  state.deck = prefs.get("deck", state.deck);
-  if (!STARTER_DECKS[state.deck]) state.deck = "dragons_and_warriors";
-  fillDecks();
+  // every plain Normal Monster is playable: load the list, then show the decks
+  try { await loadVanilla((u) => fetch(u).then((r) => r.json())); } catch (e) { console.warn("card list not loaded:", e.message); }
+  decksUI = initDeckUI();
   $("modePacks").addEventListener("click", () => setActivity("packs"));
   $("modeDuel").addEventListener("click", () => setActivity("duel"));
   const wanted = params.get("mode");

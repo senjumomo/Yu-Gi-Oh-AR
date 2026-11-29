@@ -1024,7 +1024,7 @@ export function createDuelScene(env) {
     inspCard.visible = false; inspBack.visible = true; inspBack.material.map = backMat.map;
     inspText.userData.redraw({ name: "Tap any card", line: "to read it here", text: "" });
     ui.sel = null; ui.mode = null; ui.moveMat = false;
-    setPrompt("Shuffling up…");
+    setPrompt("Shuffling up…", o.names && o.names[0] ? `${o.names[0]} vs ${o.names[1] || "the AI"}` : "");
     const token = ++runToken;
     run(token).catch((e) => { if (e === STOPPED) return; console.error("[duel] stopped:", e); self.error = e; if (token === runToken) fail(e); });
     return s;

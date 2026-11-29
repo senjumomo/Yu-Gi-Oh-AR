@@ -395,3 +395,18 @@ const META = {
  "dragon_treasure": {"ygo": 1435851, "rarity": "Common"}
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
+
+// ---- Cards added at runtime: every plain Normal Monster (data/vanilla.json) plays with no scripting -------------------
+const BY_YGO = new Map(Object.values(CARDS).filter((c) => c.ygo).map((c) => [c.ygo, c.id]));
+/** The card key for a YGOPRODeck id, if the duel knows that card. */
+export const keyForYgo = (ygo) => BY_YGO.get(Number(ygo)) || null;
+/** Adds one Normal Monster row [id, name, level, atk, def, type, attribute]; returns its key (an existing scripted card keeps its own). */
+export function registerVanilla([ygo, name, level, atk, def, type, attr]) {
+  const have = BY_YGO.get(ygo);
+  if (have) return have;
+  const id = 'y' + ygo;
+  const rarity = atk >= 2800 ? 'Ultra Rare' : atk >= 2300 ? 'Super Rare' : atk >= 1800 ? 'Rare' : 'Common';   // (only decides how much foil it shows)
+  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr, ygo, rarity };
+  BY_YGO.set(ygo, id);
+  return id;
+}
