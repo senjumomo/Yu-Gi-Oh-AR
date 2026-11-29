@@ -71,17 +71,17 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
 ## Skipped (needs engine work)
 ### Metal Raiders (MRD)
 - ~**Extra Deck / Fusion Summon (15 cards)**~: **DONE** — All 15 MRD Fusion Monsters (and all 10 LOB Fusion Monsters) + Polymerization are scripted, tested, and operational.
-- **Counter Traps / Spell Speed 3 (4 cards)**: *Horn of Heaven, Magic Jammer, Seven Tools of the Bandit, Solemn Judgment* — MRD: needs Counter Trap / Spell Speed 3 chaining and cost mechanics.
+- ~**Counter Traps / Spell Speed 3 (4 cards)**: *Horn of Heaven, Magic Jammer, Seven Tools of the Bandit, Solemn Judgment* — MRD: needs Counter Trap / Spell Speed 3 chaining and cost mechanics.~ **DONE**: all four scripted (`fx({ speed: 3, counter: ..., cost: ... })`).
 - **Special Summon Conditions (5 cards)**: *Gate Guardian, Harpie Lady Sisters, Elegant Egotist, Great Moth, Larvae Moth* — MRD: needs Special Summon from hand/Deck conditions and procedures.
-- **Monster Ignition / Field Activation (7 cards)**: *Barrel Dragon, Blast Juggler, Cannon Soldier, Catapult Turtle, Cocoon of Evolution, The Little Swordsman of Aile, Time Wizard* — MRD: needs Main Phase monster Ignition/field activation actions.
-- **Attribute Booster Auras (6 cards)**: *Bladefly, Hoshiningen, Little Chimera, Milus Radiant, Star Boy, Witch's Apprentice* — MRD: needs monster continuous attribute aura support in `refreshFields`.
-- **Direct Attack Monster Abilities (6 cards)**: *Jinzo #7, Leghul, Mystic Lamp, Ooguchi, Queen's Double, Rainbow Flower* — MRD: needs monster direct attack bypass in `legalActions` when opponent controls monsters.
-- **Battle Damage Triggers (4 cards)**: *Masked Sorcerer, Robbin' Goblin, The Bistro Butcher, White Magical Hat* — MRD: needs damage step / battle damage trigger support.
+- **Monster Ignition / Field Activation (7 cards)** (Cannon Soldier and Catapult Turtle are DONE with costs + `oncePerTurn`; the rest need coin tosses, summon-from-effect or turn counters): *Barrel Dragon, Blast Juggler, Cannon Soldier, Catapult Turtle, Cocoon of Evolution, The Little Swordsman of Aile, Time Wizard* — MRD: needs Main Phase monster Ignition/field activation actions.
+- ~**Attribute Booster Auras (6 cards)**: *Bladefly, Hoshiningen, Little Chimera, Milus Radiant, Star Boy, Witch's Apprentice* — MRD: needs monster continuous attribute aura support in `refreshFields`.~ **DONE**: scripted with `effect.aura` (ATK-only, computed in `refreshFields`).
+- ~**Direct Attack Monster Abilities (6 cards)**: *Jinzo #7, Leghul, Mystic Lamp, Ooguchi, Queen's Double, Rainbow Flower* — MRD: needs monster direct attack bypass in `legalActions` when opponent controls monsters.~ **DONE**: scripted with `effect.directAttack`.
+- ~**Battle Damage Triggers (4 cards)**: *Masked Sorcerer, Robbin' Goblin, The Bistro Butcher, White Magical Hat* — MRD: needs damage step / battle damage trigger support.~ **DONE**: scripted with the `battleDamage` trigger (Masked Sorcerer, Bistro Butcher, White Magical Hat, Robbin' Goblin).
 - **Quick / Battle Effect Monsters (4 cards)**: *Kazejin, Kuriboh, Sanga of the Thunder, Suijin* — MRD: needs Damage Step Quick Effects and hand activations during battle.
 - **Standby Phase / Turn Counter Triggers (4 cards)**: *Castle of Dark Illusions, Mushroom Man #2, Pumpking the King of Ghosts, Steel Scorpion* — MRD: needs multi-turn Standby Phase effect triggers.
 - **Battle Position Change Triggers (4 cards)**: *Crass Clown, Dream Clown, Tainted Wisdom, Yado Karu* — MRD: needs triggers for monster battle position changes.
 - **Continuous Equip Standby / Special Mechanics (5 cards)**: *Germ Infection, Paralyzing Potion, Ring of Magnetism, Stim-Pack, Sword of Deep-Seated* — MRD: needs continuous equip standby degradation, per-monster attack locks, attack redirection, and non-monster Graveyard trigger hooks.
-- **GY-to-Hand Retrieval (2 cards)**: *Magician of Faith, Mask of Darkness* — MRD: engine lacks Graveyard-to-hand retrieval helper (`H.toHand` only accepts `mz` and `H.searchToHand` only accepts `deck`).
+- ~**GY-to-Hand Retrieval (2 cards)**: *Magician of Faith, Mask of Darkness* — MRD: engine lacks Graveyard-to-hand retrieval helper (`H.toHand` only accepts `mz` and `H.searchToHand` only accepts `deck`).~ **DONE**: `H.gyToHand` + selector `where: 'gy'`; both scripted.
 - **Deck Inspection / Reordering (1 card)**: *Big Eye* — MRD: needs deck top reordering UI/stage.
 - **Dual Triggers (1 card)**: *The Immortal of Thunder* — MRD: engine only supports a single string trigger (`e.trigger`) per card, not dual Flip and sentToGy triggers.
 - **Attack Cost Hook (1 card)**: *Dark Elf* — MRD: needs attack declaration LP payment cost hook.
@@ -91,7 +91,7 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
 - **Hand Discard Monster Activation (1 card)**: *Thunder Dragon* — MRD: engine only allows monsters in hand to Summon or Set.
 - **Destruction Substitution (1 card)**: *Fake Trap* — MRD: needs trap destruction substitution hook.
 - **Continuous Attacker Debuff (1 card)**: *Electric Lizard* — MRD: needs persistent tracking of which attacker cannot attack on next turn.
-- **Dynamic Stat Calculation Hooks (4 cards)**: *Lava Battleguard, Swamp Battleguard, Muka Muka, Shadow Ghoul* — MRD: `atk(c)` has no hooks for dynamic monster effect ATK calculation based on board, hand, or GY state.
+- ~**Dynamic Stat Calculation Hooks (4 cards)**: *Lava Battleguard, Swamp Battleguard, Muka Muka, Shadow Ghoul* — MRD: `atk(c)` has no hooks for dynamic monster effect ATK calculation based on board, hand, or GY state.~ **DONE**: `effect.selfAtk/selfDef(H, s, card)` recomputed in `refreshFields`; all four scripted.
 
 ## Report
 ### Task 1: Metal Raiders (MRD) Set Scripting (branch `gemini/metal-raiders`)
@@ -227,3 +227,12 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
   - `tests/sdwd.test.mjs` (11 comprehensive unit tests covering all 11 cards and new mechanics; all 121 tests passing across repo).
 
 
+
+### Task 7: Engine batch 1 (branch `engine1`, by the engine agent, not Gemini)
+- **New engine features** (all with tests in `tests/counter.test.mjs` and `tests/continuous.test.mjs`):
+  - Counter Traps: a speed-3 effect can only be answered by speed 3 (the chain rule already did this); `fx({ counter: 'spell'|'trap'|'spelltrap' })` negates the activation below it and destroys the card.
+  - Activation costs, paid when the card is activated, before it goes on the chain: `fx({ cost: { lp: n | 'half', discard: 1, tribute: 1 } })`. A cost you pick (a card to discard or Tribute) is the action's `target`, so the duel screen asks you to tap it.
+  - `oncePerTurn: true` on any effect (tracked per card and effect, `card.optTurn`); monster Ignition effects (a face-up monster's own effect in your Main Phase) already worked once cards used it.
+  - `effect.directAttack`, `effect.aura {up, down}` (Attribute ATK auras), `effect.selfAtk/selfDef` (ATK/DEF that follow the board), trigger `battleDamage` (monsters, and a Continuous Trap's second effect), `H.gyToHand`, `H.discardRandom`, selector `where: 'gy'`.
+- **New cards (28)**: Magic Jammer, Seven Tools of the Bandit, Horn of Heaven, Solemn Judgment, Cannon Soldier, Catapult Turtle, Jinzo #7, Leghul, Mystic Lamp, Ooguchi, Queen's Double, Rainbow Flower, Bladefly, Hoshiningen, Little Chimera, Milus Radiant, Star Boy, Witch's Apprentice, Lava Battleguard, Swamp Battleguard, Muka Muka, Shadow Ghoul, Masked Sorcerer, The Bistro Butcher, White Magical Hat, Magician of Faith, Mask of Darkness, Robbin' Goblin.
+- **Simplified**: Horn of Heaven / Solemn Judgment (Summon) act in the window after the Summon: the monster is already on the field and is destroyed (the same as Trap Hole), not stopped before it lands. Solemn Judgment's Special Summon clause is not covered. Muka Muka / Shadow Ghoul / auras are recomputed whenever the engine emits an event.

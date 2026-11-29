@@ -804,6 +804,38 @@ monster('cannon_soldier', 'Cannon Soldier', 4, 1400, 1300, 'Machine', 'DARK', fx
   monster('catapult_turtle', 'Catapult Turtle', 5, 1000, 2000, 'Aqua', 'WATER', e, "Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.");
 }
 
+// ---- Monsters with continuous effects: direct attackers, Attribute auras, ATK that follows the board ----
+const directAttacker = (id, name, level, atk, def, type, attr) => monster(id, name, level, atk, def, type, attr, { directAttack: true }, "This monster can attack your opponent's Life Points directly.");
+directAttacker('jinzo_7', 'Jinzo #7', 2, 500, 400, 'Machine', 'DARK');
+directAttacker('leghul', 'Leghul', 1, 300, 350, 'Insect', 'EARTH');
+directAttacker('mystic_lamp', 'Mystic Lamp', 1, 400, 300, 'Spellcaster', 'DARK');
+directAttacker('ooguchi', 'Ooguchi', 1, 300, 250, 'Aqua', 'WATER');
+directAttacker('queens_double', "Queen's Double", 1, 350, 300, 'Warrior', 'EARTH');
+directAttacker('rainbow_flower', 'Rainbow Flower', 2, 400, 500, 'Plant', 'EARTH');
+const auraMonster = (id, name, level, atk, def, type, attr, up, down) => monster(id, name, level, atk, def, type, attr, { aura: { up, down } },
+  `All ${up} monsters on the field gain 500 ATK, also all ${down} monsters on the field lose 400 ATK.`);
+auraMonster('bladefly', 'Bladefly', 2, 600, 700, 'Insect', 'WIND', 'WIND', 'EARTH');
+auraMonster('hoshiningen', 'Hoshiningen', 2, 500, 700, 'Fairy', 'LIGHT', 'LIGHT', 'DARK');
+auraMonster('little_chimera', 'Little Chimera', 2, 600, 550, 'Beast', 'FIRE', 'FIRE', 'WATER');
+auraMonster('milus_radiant', 'Milus Radiant', 1, 300, 250, 'Beast', 'EARTH', 'EARTH', 'WIND');
+auraMonster('star_boy', 'Star Boy', 2, 550, 500, 'Aqua', 'WATER', 'WATER', 'FIRE');
+auraMonster('witchs_apprentice', "Witch's Apprentice", 2, 550, 500, 'Spellcaster', 'DARK', 'DARK', 'LIGHT');
+const countNamed = (H, s, c, name) => H.monsters(s, c.ctrl).filter((m) => m.faceUp && H.def(m).name === name).length;
+monster('lava_battleguard', 'Lava Battleguard', 5, 1550, 1800, 'Warrior', 'EARTH', { selfAtk: (H, s, c) => 500 * countNamed(H, s, c, 'Swamp Battleguard') }, 'This card gains 500 ATK for each "Swamp Battleguard" you control.');
+monster('swamp_battleguard', 'Swamp Battleguard', 5, 1800, 1500, 'Warrior', 'EARTH', { selfAtk: (H, s, c) => 500 * countNamed(H, s, c, 'Lava Battleguard') }, 'This card gains 500 ATK for each "Lava Battleguard" you control.');
+monster('muka_muka', 'Muka Muka', 2, 600, 300, 'Rock', 'EARTH', { selfAtk: (H, s, c) => 300 * s.players[c.ctrl].hand.length, selfDef: (H, s, c) => 300 * s.players[c.ctrl].hand.length }, 'This card gains 300 ATK and DEF for each card in your hand.');
+monster('shadow_ghoul', 'Shadow Ghoul', 5, 1600, 1300, 'Zombie', 'DARK', { selfAtk: (H, s, c) => 100 * s.players[c.ctrl].gy.filter((u) => H.def(s.cards[u]).kind === 'monster').length }, 'This card gains 100 ATK for each monster in your Graveyard.');
+
+// ---- Battle Damage triggers, Graveyard retrieval ----
+monster('masked_sorcerer', 'Masked Sorcerer', 4, 900, 1400, 'Spellcaster', 'DARK', fx({ trigger: 'battleDamage', draw: 1 }), 'When this card inflicts Battle Damage to your opponent\'s Life Points, draw 1 card from your Deck.');
+monster('the_bistro_butcher', 'The Bistro Butcher', 4, 1800, 1000, 'Fiend', 'DARK', fx({ trigger: 'battleDamage', oppDraw: 2 }), 'When this card inflicts Battle Damage to your opponent, your opponent draws 2 cards.');
+monster('white_magical_hat', 'White Magical Hat', 3, 1000, 700, 'Spellcaster', 'LIGHT', fx({ trigger: 'battleDamage', oppDiscardRandom: 1 }), "When this card inflicts Battle Damage to your opponent's Life Points, your opponent discards 1 card randomly from his/her hand.");
+monster('magician_of_faith', 'Magician of Faith', 1, 300, 400, 'Spellcaster', 'LIGHT', fx({ trigger: 'flip', target: { who: 'me', kind: 'spell', where: 'gy' }, do: 'toHand' }), 'FLIP: Target 1 Spell in your GY; add that target to your hand.');
+monster('mask_of_darkness', 'Mask of Darkness', 2, 900, 400, 'Fiend', 'DARK', fx({ trigger: 'flip', target: { who: 'me', kind: 'trap', where: 'gy' }, do: 'toHand' }), 'FLIP: Target 1 Trap in your GY; add that target to your hand.');
+trap('robbin_goblin', "Robbin' Goblin", "Each time a monster you control inflicts Battle Damage to your opponent, your opponent discards 1 random card.", { speed: 2, stays: true, canActivate: () => true, resolve: () => {} });
+CARDS.robbin_goblin.sub = 'continuous';
+CARDS.robbin_goblin.effect2 = fx({ trigger: 'battleDamage', oppDiscardRandom: 1 });
+
 const META = {
  "celtic_guardian": {
   "ygo": 91152256,
@@ -1280,6 +1312,13 @@ Object.assign(META, {
   magic_jammer: { ygo: 77414722, rarity: 'Ultra Rare' }, seven_tools_of_the_bandit: { ygo: 3819470, rarity: 'Ultra Rare' },
   horn_of_heaven: { ygo: 98069388, rarity: 'Ultra Rare' }, solemn_judgment: { ygo: 41420027, rarity: 'Ultra Rare' },
   cannon_soldier: { ygo: 11384280, rarity: 'Rare' }, catapult_turtle: { ygo: 95727991, rarity: 'Super Rare' },
+  jinzo_7: { ygo: 32809211, rarity: 'Short Print' }, leghul: { ygo: 12472242, rarity: 'Short Print' }, mystic_lamp: { ygo: 98049915, rarity: 'Short Print' },
+  ooguchi: { ygo: 58861941, rarity: 'Short Print' }, queens_double: { ygo: 5901497, rarity: 'Short Print' }, rainbow_flower: { ygo: 21347810, rarity: 'Short Print' },
+  bladefly: { ygo: 28470714, rarity: 'Rare' }, hoshiningen: { ygo: 67629977, rarity: 'Rare' }, little_chimera: { ygo: 68658728, rarity: 'Rare' },
+  milus_radiant: { ygo: 7489323, rarity: 'Rare' }, star_boy: { ygo: 8201910, rarity: 'Rare' }, witchs_apprentice: { ygo: 80741828, rarity: 'Rare' },
+  masked_sorcerer: { ygo: 10189126, rarity: 'Rare' }, the_bistro_butcher: { ygo: 71107816, rarity: 'Common' }, white_magical_hat: { ygo: 15150365, rarity: 'Rare' },
+  magician_of_faith: { ygo: 31560081, rarity: 'Rare' }, mask_of_darkness: { ygo: 28933734, rarity: 'Rare' }, robbin_goblin: { ygo: 88279736, rarity: 'Rare' },
+  lava_battleguard: { ygo: 20394040, rarity: 'Common' }, swamp_battleguard: { ygo: 40453765, rarity: 'Common' }, muka_muka: { ygo: 46657337, rarity: 'Rare' }, shadow_ghoul: { ygo: 30778711, rarity: 'Rare' },
 });
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
 

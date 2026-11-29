@@ -971,7 +971,11 @@ export function createDuelScene(env) {
     const need = key ? vs[0][key].length : 0;
     if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, key, chosen: [], options: [...new Set(vs.flatMap((v) => v[key]))] }; refreshUI(); return; }
     if (vs.length === 1) { submit(vs[0]); return; }
-    if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
+    if (vs[0].target != null) {
+      ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI();
+      if (ui.mode.options.every((u) => s.cards[u].loc === "gy")) openViewer(s.cards[ui.mode.options[0]].owner, 0, ui.mode.options, "Choose a card from the Graveyard");
+      return;
+    }
     submit(vs[0]);
   }
 
@@ -1060,6 +1064,7 @@ export function createDuelScene(env) {
       if (ch.kind === "deck") return [`${src}: pick a card from your Deck`, "It is added to your hand"];
       if (ch.kind === "gy") return [`${src}: banish ${left === 1 ? "a monster" : left + " monsters"} from their Graveyard`, "Tap a card in the list"];
       if (ch.kind === "board") return [`${src}: choose ${left} monster${left === 1 ? "" : "s"}`, "Tap a highlighted monster"];
+      if (m.options.length && m.options.every((u) => s.cards[u].loc === "gy")) return [`${src}: choose a card from your Graveyard`, "Tap a card in the list"];
       return [`${src}: choose a target`, "Tap a highlighted monster"];
     }
     if (m && m.kind === "tribute") return [`Choose ${m.need - m.chosen.length} monster${m.need - m.chosen.length === 1 ? "" : "s"} to Tribute`, "Tap your monsters on the field"];
@@ -1091,6 +1096,7 @@ export function createDuelScene(env) {
       ui.mode = { kind: "choice", choice: ch, options: ch.options.filter((u) => !ch.picked.includes(u)) };
       if (ch.kind === "deck" && !ui.viewer) openViewer(0, 0, ui.mode.options, "Your Deck");
       if (ch.kind === "gy" && !ui.viewer) openViewer(1, 0, ui.mode.options, "Opponent's Graveyard");
+      if (ch.kind === "target" && ui.mode.options.length && ui.mode.options.every((u) => s.cards[u].loc === "gy") && !ui.viewer) openViewer(s.cards[ui.mode.options[0]].owner, 0, ui.mode.options, "Your Graveyard");
     } else if (ui.mode?.kind === "choice") ui.mode = null;
     if (ui.sel != null && !ui.legal.some((a) => a.uid === ui.sel) && !ui.mode) ui.sel = null;
     if (ui.mode || ui.moveMat || holding) ui.popup = null;                       // picking a target needs the field: the popup steps aside

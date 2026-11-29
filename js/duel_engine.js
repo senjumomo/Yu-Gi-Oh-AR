@@ -43,8 +43,8 @@ export const def = (c) => {
   if (base.asCard && c.loc) return base.asCard(c, base);
   return base;
 };
-export const atk = (c) => Math.max(0, (CARDS[c.id].atk || 0) + (c.atkMod || 0) + (c.fMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
-export const dfn = (c) => Math.max(0, (CARDS[c.id].def || 0) + (c.defMod || 0) + (c.fMod || 0));
+export const atk = (c) => Math.max(0, (CARDS[c.id].atk || 0) + (c.atkMod || 0) + (c.fMod || 0) + (c.aMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
+export const dfn = (c) => Math.max(0, (CARDS[c.id].def || 0) + (c.defMod || 0) + (c.fMod || 0) + (c.sDef || 0));
 const freeIdx = (arr) => arr.findIndex((u) => u == null);
 const freeCount = (arr) => arr.filter((u) => u == null).length;
 export const monsters = (s, p) => s.players[p].mz.filter((u) => u != null).map((u) => s.cards[u]);
@@ -59,6 +59,19 @@ function refreshFields(s) {
   for (const p of [0, 1]) for (const u of s.players[p].mz) {
     const c = u != null && s.cards[u];
     if (c) c.fMod = c.faceUp ? fields.reduce((n, f) => n + (f(CARDS[c.id]) || 0), 0) : 0;
+  }
+  // Monsters' own effects: ATK auras by Attribute (Bladefly...: ATK only) and ATK/DEF that follow the board (Muka Muka, Shadow Ghoul...)
+  const auras = [];
+  for (const p of [0, 1]) for (const u of s.players[p].mz) { const c = u != null && s.cards[u]; if (c && c.faceUp && CARDS[c.id].effect && CARDS[c.id].effect.aura) auras.push(CARDS[c.id].effect.aura); }
+  for (const p of [0, 1]) for (const u of s.players[p].mz) {
+    const c = u != null && s.cards[u];
+    if (!c) continue;
+    const d = CARDS[c.id], e = d.effect;
+    c.aMod = 0; c.sDef = 0;
+    if (!c.faceUp) continue;
+    for (const a of auras) c.aMod += (a.up === d.attr ? (a.atk || 500) : 0) - (a.down === d.attr ? (a.dn || 400) : 0);
+    if (e && e.selfAtk) c.aMod += e.selfAtk(H, s, c) || 0;
+    if (e && e.selfDef) c.sDef += e.selfDef(H, s, c) || 0;
   }
 }
 /** Is a face-up Spell/Trap on the field whose effect has this flag (a lock like "cannot attack")? [test] gets the effect and its card. */
@@ -191,6 +204,21 @@ export function ask(s, { player, kind, options, count = 1, stage, link }) {
   return true;
 }
 /** Move a card from the Deck to its owner's hand (a search). */
+/** Add a card from a Graveyard to its owner's hand (Magician of Faith, Mask of Darkness...). */
+export function gyToHand(s, uid) {
+  const c = s.cards[uid];
+  if (!c || c.loc !== 'gy') return false;
+  detach(s, c); attach(s, c, 'hand'); c.faceUp = false; c.pos = 'atk';
+  emit(s, { t: 'toHand', uid, owner: c.owner, from: 'gy', ctrl: c.owner });
+  return true;
+}
+/** Discard one card at random from a player's hand. */
+export function discardRandom(s, p) {
+  const hand = s.players[p].hand;
+  if (!hand.length) return false;
+  discard(s, hand[Math.floor(rand(s) * hand.length)]);
+  return true;
+}
 export function searchToHand(s, uid) {
   const c = s.cards[uid];
   if (!c || c.loc !== 'deck') return false;
@@ -580,7 +608,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, discardRandom, gyToHand, rand, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -776,6 +804,9 @@ export function legalActions(s) {
 
       if (!targets.length) {
         if (!c.attacksDone) out.push({ type: 'attack', uid: c.uid, target: null });
+      } else if (d.effect?.directAttack && !c.attacksDone) {           // "can attack your opponent's Life Points directly": also an option while they have monsters
+        out.push({ type: 'attack', uid: c.uid, target: null });
+        for (const t of validTargets) out.push({ type: 'attack', uid: c.uid, target: t.uid });
       } else {
         for (const t of validTargets) out.push({ type: 'attack', uid: c.uid, target: t.uid });
       }
@@ -987,6 +1018,15 @@ function closePrio(s) {
   s.resolving = true;
   continueResolving(s);
 }
+/** "When this card inflicts Battle Damage" (and Continuous cards like Robbin' Goblin): queue those effects for the attacker's controller. */
+function queueBattleDamage(s, a) {
+  if (!a || a.loc !== 'mz') return;
+  const p = a.ctrl;
+  for (const c of [a, ...spellTraps(s, p).filter((x) => x.faceUp)]) {
+    const d = def(c);
+    if ([d.effect, d.effect2].some((e) => e && e.trigger === 'battleDamage')) s.triggers.push({ uid: c.uid, kind: 'battleDamage', ctrl: p });
+  }
+}
 /** Resolves the chain from the last link back; stops if an effect needs a decision (s.choice), to carry on after it. */
 function continueResolving(s) {
   while (s.chain.length && !s.choice) {
@@ -1017,7 +1057,7 @@ function finalizeLink(s, link) {
 function finishChoice(s) {
   const ch = s.choice;
   s.choice = null;
-  if (ch.stage === 'trigger') { pushTriggerLink(s, ch.trig.uid, ch.player, ch.picked[0]); return; }
+  if (ch.stage === 'trigger') { pushTriggerLink(s, ch.trig.uid, ch.player, ch.picked[0], ch.trig.idx); return; }
   const cardDef = def(s.cards[ch.link.uid]);
   const eff = ch.link.effectIdx === 1 && cardDef.effect2 ? cardDef.effect2 : cardDef.effect;
   eff.stages[ch.stage](H, s, ch.link, ch.picked);
@@ -1039,6 +1079,7 @@ function startTrigger(s) {
   if (!d || (t.kind === 'sentToGy' && c.loc !== 'gy') || (t.kind === 'summoned' && c.loc !== 'mz')) return;
   const eff = (d.effect && d.effect.trigger === t.kind) ? d.effect : (d.effect2 && d.effect2.trigger === t.kind) ? d.effect2 : null;
   if (!eff) return;
+  t.idx = eff === d.effect2 && eff !== d.effect ? 1 : 0;
   if (eff.canActivate && !eff.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid })) return;
   if (eff.targets) {
     const opts = eff.targets(H, s, t.ctrl, c).filter((u) => {
@@ -1049,10 +1090,10 @@ function startTrigger(s) {
     s.choice = { player: t.ctrl, kind: 'target', options: opts, count: 1, picked: [], stage: 'trigger', trig: t, uid: t.uid, link: null };
     return;
   }
-  pushTriggerLink(s, t.uid, t.ctrl, undefined);
+  pushTriggerLink(s, t.uid, t.ctrl, undefined, t.idx);
 }
-function pushTriggerLink(s, uid, ctrl, target) {
-  s.chain.push({ ctrl, uid, target, speed: 1, negated: false, trigger: null });
+function pushTriggerLink(s, uid, ctrl, target, idx = 0) {
+  s.chain.push({ ctrl, uid, target, speed: 1, negated: false, trigger: null, effectIdx: idx });
   emit(s, { t: 'effect', uid, p: ctrl, target });
   s.prio = { player: other(ctrl), passes: 0, trigger: null };    // the other player may respond
 }
@@ -1065,9 +1106,10 @@ function finishAttack(s) {
   if (f.negated || a.loc !== 'mz') { emit(s, { t: 'attackNegated', uid: f.atk }); return; }
   const defender = other(a.ctrl);
   if (f.tgt == null) {
-    if (monsters(s, defender).length) return; // a monster appeared meanwhile: the attack is cancelled
+    if (monsters(s, defender).length && !def(a).effect?.directAttack) return; // a monster appeared meanwhile: the attack is cancelled
     emit(s, { t: 'directAttack', uid: a.uid });
     damage(s, defender, atk(a));
+    if (atk(a) > 0) queueBattleDamage(s, a);
     return;
   }
   const t = s.cards[f.tgt];
@@ -1077,8 +1119,8 @@ function finishAttack(s) {
   if (t.pos === 'atk') {
     const T = atk(t);
     emit(s, { t: 'battle', attacker: a.uid, target: t.uid, A, T });
-    if (A > T) { destroyBattle(s, t); damage(s, tctrl, A - T); }
-    else if (A < T) { const ctrl = a.ctrl; destroyBattle(s, a); damage(s, ctrl, T - A); }
+    if (A > T) { destroyBattle(s, t); damage(s, tctrl, A - T); queueBattleDamage(s, a); }
+    else if (A < T) { const ctrl = a.ctrl; destroyBattle(s, a); damage(s, ctrl, T - A); queueBattleDamage(s, t); }
     else { destroyBattle(s, t); destroyBattle(s, a); }
   } else {
     const D = dfn(t);
@@ -1086,9 +1128,9 @@ function finishAttack(s) {
     if (A > D) {
       destroyBattle(s, t);
       const mult = def(a).effect?.piercing || (def(a).effect?.pierce ? 1 : 0);
-      if (mult > 0) damage(s, tctrl, (A - D) * mult);
+      if (mult > 0) { damage(s, tctrl, (A - D) * mult); queueBattleDamage(s, a); }
     }
-    else if (A < D) damage(s, a.ctrl, D - A);
+    else if (A < D) { damage(s, a.ctrl, D - A); queueBattleDamage(s, t); }
   }
 
   // Post-battle effects (e.g. Twin Burst banish, Ultimate Creature destroy)
@@ -1115,6 +1157,7 @@ function destroyBattle(s, c) {
 // Move the duel forward until a player must decide something. Players with nothing legal to respond with pass
 // automatically, so the human is only asked when they actually have a response.
 function settle(s) {
+  refreshFields(s);
   for (let guard = 0; guard < 1000; guard++) {
     if (s.winner != null) { s.waiting = null; s.prio = null; s.flow = null; s.chain = []; s.choice = null; return; }
     if (s.choice) { s.waiting = s.choice.player; return; }

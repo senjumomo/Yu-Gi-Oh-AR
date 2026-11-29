@@ -11,6 +11,9 @@
 //   trigger    'flip' | 'sentToGy' (the engine's trigger names);   stays: true  (stays on the field after resolving)
 //   when       the window a Trap answers: { opp: 'attack' } or { opp: 'summon', minAtk: 1000 }
 //   burn n | heal n | draw n          damage the opponent / gain Life Points / draw cards
+//   oppDraw n | oppDiscardRandom n     the opponent draws / discards at random
+//   trigger 'battleDamage'             when this monster (or a monster you control, for a Continuous Trap's second effect) inflicts Battle Damage
+//   a selector can say where: 'gy' (a card in a Graveyard; with do: 'toHand' it is added to its owner's hand)
 //   target sel | all sel | lowest sel   which cards it acts on: a chosen one, every one, the lowest-ATK one
 //   do         what happens to them: 'destroy' | 'banish' | 'toHand' | 'attack' (to Attack Position) | 'defense'
 //   attack     during an attack: 'negate' | 'negateEnd' (also ends the Battle Phase) | 'destroy' (the attacker) | 'reflect' (negate + damage = its ATK)
@@ -28,6 +31,10 @@ const sides = (who, ctrl) => (who === 'me' ? [ctrl] : who === 'both' ? [0, 1] : 
 /** The cards a selector matches right now (never the card using it). */
 export function pool(H, s, ctrl, self, sel = {}) {
   const kind = sel.kind || 'monster', out = [];
+  if (sel.where === 'gy') {
+    for (const p of sides(sel.who || 'me', ctrl)) for (const u of s.players[p].gy) { const c = s.cards[u]; if (H.def(c).kind === kind) out.push(c); }
+    return out;
+  }
   for (const p of sides(sel.who || 'opp', ctrl)) {
     if (kind === 'monster') out.push(...H.monsters(s, p));
     else out.push(...H.spellTraps(s, p).filter((c) => (kind === 'spelltrap' || H.def(c).kind === kind)));
@@ -44,7 +51,7 @@ export function pool(H, s, ctrl, self, sel = {}) {
 const ACT = {
   destroy: (H, s, c) => H.destroy(s, c.uid),
   banish: (H, s, c) => H.banish(s, c.uid),
-  toHand: (H, s, c) => H.toHand(s, c.uid),
+  toHand: (H, s, c) => (c.loc === 'gy' ? H.gyToHand(s, c.uid) : H.toHand(s, c.uid)),
   attack: (H, s, c) => H.setPosition(s, c.uid, 'atk'),
   defense: (H, s, c) => H.setPosition(s, c.uid, 'def'),
 };
@@ -93,6 +100,7 @@ export function fx(spec) {
     }
     if (sel && !spec.trigger && !pool(H, s, ctrl, self, spec.target ? { ...sel, isTarget: true } : sel).length) return false;
     if (spec.draw && s.players[ctrl].deck.length < spec.draw) return false;
+    if (spec.oppDraw && s.players[1 - ctrl].deck.length < spec.oppDraw) return false;
     if (spec.equip && !H.monsters(s, ctrl).some((c) => c.faceUp && H.def(c).type === spec.equip.type)) return false;
     return true;
   };
@@ -120,6 +128,8 @@ export function fx(spec) {
     if (spec.burn) H.damage(s, 1 - ctrl, spec.burn);
     if (spec.heal) H.heal(s, ctrl, spec.heal);
     if (spec.draw) H.draw(s, ctrl, spec.draw);
+    if (spec.oppDraw) H.draw(s, 1 - ctrl, spec.oppDraw);
+    for (let i = 0; i < (spec.oppDiscardRandom || 0); i++) H.discardRandom(s, 1 - ctrl);
     if (spec.equip) H.equip(s, link.uid, link.target, spec.equip.atk, spec.equip.def);
     if (spec.field) for (const c of H.spellTraps(s, ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);
     if (spec.attack && s.flow && s.flow.kind === 'attack') {
@@ -134,7 +144,7 @@ export function fx(spec) {
       if (c && c.loc === 'mz' && H.atk(c) >= (w.minAtk || 0)) ACT[spec.summoned](H, s, c);
     }
     if (spec.do && sel) {
-      if (spec.target) { const c = s.cards[link.target]; if (onField(c)) ACT[spec.do](H, s, c); }
+      if (spec.target) { const c = s.cards[link.target]; if (spec.target.where === 'gy' ? c && c.loc === 'gy' : onField(c)) ACT[spec.do](H, s, c); }
       else if (spec.all) for (const c of pool(H, s, ctrl, self, spec.all)) ACT[spec.do](H, s, c);
       else if (spec.lowest) {
         const list = pool(H, s, ctrl, self, spec.lowest).sort((a, b) => H.atk(a) - H.atk(b));

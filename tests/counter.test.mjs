@@ -177,3 +177,15 @@ test('AI vs AI duels with Counter Traps and Ignition monsters in the decks finis
     assert.ok(s.winner != null, 'seed ' + seed + ' finished (' + n + ' steps, turn ' + s.turn + ')');
   }
 });
+
+test('AI vs AI duels with every new card in the decks finish without errors', () => {
+  const pool = ['jinzo_7', 'leghul', 'mystic_lamp', 'ooguchi', 'queens_double', 'rainbow_flower', 'bladefly', 'hoshiningen', 'little_chimera', 'milus_radiant', 'star_boy', 'witchs_apprentice', 'lava_battleguard', 'swamp_battleguard', 'muka_muka', 'shadow_ghoul',
+    'masked_sorcerer', 'the_bistro_butcher', 'white_magical_hat', 'magician_of_faith', 'mask_of_darkness', 'robbin_goblin', 'cannon_soldier', 'catapult_turtle', 'magic_jammer', 'solemn_judgment', 'horn_of_heaven', 'seven_tools_of_the_bandit', 'summoned_skull', 'pot_of_greed', 'raigeki', 'mirror_force', 'monster_reborn'];
+  const mk = (off) => Array.from({ length: 40 }, (_, i) => pool[(i * 7 + off) % pool.length]);
+  for (let seed = 1; seed <= 25; seed++) {
+    const s = createDuel({ decks: [mk(seed), mk(seed * 3)], extraDecks: [[], []], seed, first: seed % 2 });
+    let n = 0;
+    while (s.winner == null && n++ < 8000) { const r = apply(s, chooseAction(s)); assert.equal(r.error, undefined, 'seed ' + seed + ': ' + r.error); }
+    assert.ok(s.winner != null, 'seed ' + seed + ' finished (' + n + ' steps, turn ' + s.turn + ')');
+  }
+});

@@ -159,8 +159,7 @@ const mr = await place(0, "monster_reborn", "hand");
 await h.sleep(500);
 await clickCard(mr); await clickBtn("Activate");
 ok((await uiState()).mode?.kind === "target", "B. Monster Reborn asks for a target");
-await click(await where.pile(1, "gy"), "opponent graveyard");
-await h.sleep(400);
+await h.sleep(600);                                        // (the Graveyard list opens by itself when the targets are in a Graveyard)
 await h.shot("4b-graveyard");
 ok(!!(await where.viewerCard(bewd)), "B. tapping the Graveyard shows its cards");
 await click(await where.viewerCard(bewd), "viewer card");
@@ -385,6 +384,30 @@ await clickBtn("Fusion: Blue-Eyes Twin Burst Dragon");
 for (const u of [m1, m2]) { await h.wait(() => __packvr.duel.debug.ui.mode?.kind === "tribute", null, "the material picker", 20000); await clickCard(u); await h.sleep(200); }
 await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", twinX, "the Contact Fusion", 30000);
 ok(await locOf(twinX) === "mz" && await locOf(m1) === "gy", "Q. Contact Fusion is offered in the middle, asks for the materials, and summons the Fusion Monster");
+
+// R. A cost you pick (Cannon Soldier tributes a monster), and a card picked from your own Graveyard (Magician of Faith)
+await scenario("48");
+const cs = await place(0, "cannon_soldier", "mz", { faceUp: true, summonTurn: 0 });
+const fodder = await place(0, "silver_fang", "mz", { faceUp: true, summonTurn: 0 });
+await h.sleep(500);
+await clickCard(cs); await clickBtn("Activate");
+ok((await uiState()).mode?.kind === "target", "R. Cannon Soldier asks which monster to Tribute");
+await clickCard(fodder);
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "gy", fodder, "the Tribute", 20000);
+await h.wait(() => __packvr.duel.debug.s.players[1].lp === 7500, null, "500 damage", 20000);
+ok(true, "R. tapping the monster pays the cost and inflicts 500 damage");
+await scenario("49");
+const potGy = await place(0, "pot_of_greed", "gy");
+await place(0, "raigeki", "gy");
+const mof = await place(0, "magician_of_faith", "mz", { faceUp: false, pos: "def", setTurn: 0 });
+await h.sleep(500);
+await clickCard(mof); await clickBtn("Flip Summon");
+await h.wait(() => __packvr.duel.debug.s.choice, null, "the Graveyard pick", 30000);
+await h.sleep(600);
+ok(!!(await where.viewerCard(potGy)), "R. the Graveyard list opens for the Flip effect's target");
+await click(await where.viewerCard(potGy), "a Spell in the list");
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "hand", potGy, "the Spell back in hand", 30000);
+ok(true, "R. tapping the Spell adds it to your hand");
 
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
