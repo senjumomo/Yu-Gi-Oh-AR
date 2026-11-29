@@ -875,9 +875,9 @@ export function createDuelScene(env) {
   /** Picks the variant of an action when there is more than one way (tributes, targets), else just does it. */
   function pickVariant(uid, vs) {
     const need = vs[0].tributes ? vs[0].tributes.length : 0;
+    if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
     if (vs.length === 1) { submit(vs[0]); return; }
     if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
-    if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
     submit(vs[0]);
   }
 
@@ -1009,8 +1009,8 @@ export function createDuelScene(env) {
       const i = m.chosen.indexOf(dc.uid);
       if (i >= 0) m.chosen.splice(i, 1); else m.chosen.push(dc.uid);
       if (m.chosen.length === m.need) {
-        const want = [...m.chosen].sort().join();
-        const v = m.variants.find((x) => [...x.tributes].sort().join() === want);
+        const want = [...m.chosen].sort((a, b) => a - b).join();
+        const v = m.variants.find((x) => [...x.tributes].sort((a, b) => a - b).join() === want);
         if (v) { submit(v); return; }
         m.chosen.pop();                              // (not a combination the engine allows)
       }
@@ -1366,7 +1366,7 @@ export function createDuelScene(env) {
 
   // for tests
   self.debug = {
-    get ui() { return ui; }, get s() { return s; }, popup: cardPop, popText, dcs, piles, get btns() { return [...btns, ...cardMenu.btns, ...centerMenu.btns, ...popBtns]; }, sys: sysBtns, matHit, show: showGroup, showText, get holding() { return holding; }, root, viewerCards, submit, refreshUI,
+    get ui() { return ui; }, get s() { return s; }, popup: cardPop, popText, dcs, piles, get btns() { return [...btns, ...cardMenu.btns, ...centerMenu.btns, ...popBtns]; }, sys: sysBtns, matHit, show: showGroup, showText, get holding() { return holding; }, root, viewerCards, submit, refreshUI, pickVariant, pressCard: (uid) => onCardPress(dcs.get(uid)),
     pending: () => ({ awaiting, ui: { ...ui, legal: ui.legal.length } }),
     suggest: () => chooseAction(s),
     /** Test helpers: put a card somewhere (the scene shows it at once), clear a hand, and re-read the engine's state. */
