@@ -79,6 +79,10 @@
   .bFilters { position: sticky; top: -12px; z-index: 2; background: linear-gradient(#0d0b18 70%, transparent); padding: 12px 0 10px; margin-top: -12px; }
   .bFilters input[type=search] { padding: 10px 14px; font-size: 15px; }
   .bFilters .pills { margin-top: 7px; }
+  .selRow { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; margin-top: 2px; }
+  .selBox { display: flex; align-items: center; gap: 8px; color: #9a97b8; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; flex: 1 1 200px; }
+  .selBox select { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 600; padding: 8px 10px; }
+  .bigSel { width: 100%; padding: 12px 14px; font-size: 16px; font-weight: 700; border-radius: 14px; margin-top: 4px; background: linear-gradient(135deg, rgba(255,205,80,0.10), rgba(255,120,220,0.10)), #14121e; border-color: rgba(255,205,80,0.45); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 9px; }
   .tile { position: relative; aspect-ratio: 59 / 86; border-radius: 6px; background: #1a1830 center / cover no-repeat; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.45); transition: transform 0.1s; outline: 2px solid transparent; }
   .tile:hover { transform: translateY(-3px) scale(1.04); outline-color: var(--gold); z-index: 1; }
@@ -118,22 +122,22 @@
 </style>
 <script type="importmap">{ "imports": {
     "three": "./vendor/three.module.js",
-    "./gen/holo_shaders.js": "./gen/holo_shaders.js?v=61ac05c2",
-    "./js/art.js": "./js/art.js?v=61ac05c2",
-    "./js/decklib.js": "./js/decklib.js?v=61ac05c2",
-    "./js/deckui.js": "./js/deckui.js?v=61ac05c2",
-    "./js/duel_ai.js": "./js/duel_ai.js?v=61ac05c2",
-    "./js/duel_art.js": "./js/duel_art.js?v=61ac05c2",
-    "./js/duel_cards.js": "./js/duel_cards.js?v=61ac05c2",
-    "./js/duel_engine.js": "./js/duel_engine.js?v=61ac05c2",
-    "./js/duel_fx.js": "./js/duel_fx.js?v=61ac05c2",
-    "./js/duel_scene.js": "./js/duel_scene.js?v=61ac05c2",
-    "./js/fx.js": "./js/fx.js?v=61ac05c2",
-    "./js/main.js": "./js/main.js?v=61ac05c2",
-    "./js/packs.js": "./js/packs.js?v=61ac05c2",
-    "./js/shaders.js": "./js/shaders.js?v=61ac05c2",
-    "./js/sound.js": "./js/sound.js?v=61ac05c2",
-    "./js/ui.js": "./js/ui.js?v=61ac05c2"
+    "./gen/holo_shaders.js": "./gen/holo_shaders.js?v=85b7021e",
+    "./js/art.js": "./js/art.js?v=85b7021e",
+    "./js/decklib.js": "./js/decklib.js?v=85b7021e",
+    "./js/deckui.js": "./js/deckui.js?v=85b7021e",
+    "./js/duel_ai.js": "./js/duel_ai.js?v=85b7021e",
+    "./js/duel_art.js": "./js/duel_art.js?v=85b7021e",
+    "./js/duel_cards.js": "./js/duel_cards.js?v=85b7021e",
+    "./js/duel_engine.js": "./js/duel_engine.js?v=85b7021e",
+    "./js/duel_fx.js": "./js/duel_fx.js?v=85b7021e",
+    "./js/duel_scene.js": "./js/duel_scene.js?v=85b7021e",
+    "./js/fx.js": "./js/fx.js?v=85b7021e",
+    "./js/main.js": "./js/main.js?v=85b7021e",
+    "./js/packs.js": "./js/packs.js?v=85b7021e",
+    "./js/shaders.js": "./js/shaders.js?v=85b7021e",
+    "./js/sound.js": "./js/sound.js?v=85b7021e",
+    "./js/ui.js": "./js/ui.js?v=85b7021e"
   } }</script>
 </head>
 <body>
@@ -221,6 +225,6 @@
   <div id="ioNote" style="font-size:13.5px;color:#c4c4dc;min-height:18px"></div>
   <div class="row"><button id="ioGo" class="primary" type="button">OK</button><button id="ioCancel" class="secondary" type="button">Close</button></div>
 </div></div>
-<script type="module" src="./js/main.js?v=61ac05c2"></script>
+<script type="module" src="./js/main.js?v=85b7021e"></script>
 </body>
 </html>

@@ -21,8 +21,8 @@ ok(await D(() => document.querySelector(".dk.sel b").textContent === "Dragons & 
 // pick a deck and an opponent
 await h.page.click('.dk[data-id="theme:warriors"]');
 ok(await D(() => document.querySelector(".dk.sel").dataset.id === "theme:warriors" && localStorage.getItem("yugioh.mine") === "theme:warriors"), "tapping a deck selects it and remembers it");
-await h.page.click("#oppPills .pill:nth-child(5)");        // Surprise me, D&W, S&F, Dragon Lords, Warrior Legion...
-const oppName = await D(() => document.querySelector("#oppPills .pill.sel").textContent);
+await h.page.selectOption("#oppPills select", { index: 4 });        // Surprise me, D&W, S&F, Dragon Lords, Warrior Legion...
+const oppName = await D(() => document.querySelector("#oppPills select").selectedOptions[0].textContent);
 ok(oppName !== "Surprise me", `the opponent can be chosen (${oppName})`);
 
 // the builder
@@ -57,13 +57,14 @@ await h.page.fill("#bSearch", "Blue-Eyes White Dragon");
 await h.wait(() => [...document.querySelectorAll("#poolGrid .tile")].some((t) => t.title === "Blue-Eyes White Dragon"), null, "Blue-Eyes in the list", 20000);
 ok(await D(() => !document.querySelector('#poolGrid .tile[title="Blue-Eyes White Dragon"]').classList.contains("locked")), "a playable card is not greyed out");
 await h.page.fill("#bSearch", "");
-await h.wait(() => [...document.querySelectorAll("#bScope .pill")].some((b) => /Legend of Blue Eyes/.test(b.textContent)), null, "the set chip", 20000);
-await D(() => [...document.querySelectorAll("#bScope .pill")].find((b) => /Legend of Blue Eyes/.test(b.textContent)).click());
+const pickSet = (re) => D((src) => { const sel = document.querySelector("#bScope .selBox select"), o = [...sel.options].find((x) => new RegExp(src).test(x.textContent)); sel.value = o.value; sel.dispatchEvent(new Event("change")); }, re);
+await h.wait(() => [...document.querySelectorAll("#bScope .selBox select option")].some((o) => /Legend of Blue Eyes/.test(o.textContent)), null, "the set list", 20000);
+await pickSet("Legend of Blue Eyes");
 await h.wait(() => /of 126 cards playable/.test(document.getElementById("bSetInfo").textContent), null, "the set progress", 30000);
 const lob = await D(() => document.getElementById("bSetInfo").textContent);
 ok(/1(1[2-9]|2\d) of 126/.test(lob) || /126 of 126/.test(lob), "the Legend of Blue Eyes set shows how much of it is playable: " + lob.slice(0, 90));
 await h.shot("1b-set-progress");
-await D(() => [...document.querySelectorAll("#bScope .pill")].find((b) => b.textContent === "All sets").click());
+await pickSet("^All sets");
 await h.page.click("#bScope .pill:nth-child(1)"); await h.sleep(300);
 await h.page.fill("#bName", "My Warrior Magic");
 await h.page.click("#bDup");

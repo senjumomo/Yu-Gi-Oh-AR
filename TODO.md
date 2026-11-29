@@ -57,8 +57,8 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 - **Damage Step / battle timing** (currently simplified: no responses between damage calculation and the end of battle).
 
 ### 3. Quality and polish (any time, pure scene/UI work; do not combine with engine work)
-- Better card animations (summon bursts by attribute, attack slashes, destruction shatter), screen pulse on big damage, win/lose screen.
-- Start page and deck builder visual pass (the 3D duel scene was already restyled: felt mat, rune circle, framed zones, embers, LP plates, phase track).
+- ~~Better card animations~~ done: attribute-coloured summon ring + light column, attack slash, destruction ring, LP plate shake/ring on damage, bigger victory/defeat finish with a turn/LP summary (`shockRing/beam/slash/shake/summonFx` in `js/duel_scene.js`). Still open: a full-screen red pulse on big damage, card-specific effect art.
+- Start page and deck builder: the opponent list and the builder's set/type filters are now dropdowns (were ~25 chips each). Still open: per-deck artwork on the carousel (most presets reuse Blue-Eyes/Dark Magician art), a nicer set picker with progress bars.
 - Performance on the real headset: the rune ring and embers in `updateAmbient` (`js/duel_scene.js`) are the first things to thin out if frames drop.
 
 ### 4. Not for an agent: needs the owner's real Quest

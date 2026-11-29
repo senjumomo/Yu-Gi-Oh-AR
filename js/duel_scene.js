@@ -634,6 +634,60 @@ export function createDuelScene(env) {
     pts.frustumCulled = false; pts.renderOrder = 60;
     root.add(pts); fxList.push({ m: pts, vel, arr, age: 0, dur: life, gravity, kind: "burst" });
   }
+  // Rings, light beams and slashes (additive, flat on the mat or billboarded).
+  const ATTR_COLOR = { LIGHT: 0xfff0b0, DARK: 0xb070ff, FIRE: 0xff7a3a, WATER: 0x4aa8ff, EARTH: 0xd2a35c, WIND: 0x6fe0a0, DIVINE: 0xffd24a };
+  const attrColor = (def) => ATTR_COLOR[def?.attr] || 0xffe6a0;
+  const fxTex = {};
+  function tex(name, w, h, paint) {
+    if (fxTex[name]) return fxTex[name];
+    const c = document.createElement("canvas"); c.width = w; c.height = h; paint(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return (fxTex[name] = t);
+  }
+  const fxRingTex = () => tex("ring", 256, 256, (x, w, h) => {
+    const g = x.createRadialGradient(w / 2, h / 2, 70, w / 2, h / 2, 126);
+    g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.7, "rgba(255,255,255,0.95)"); g.addColorStop(0.86, "rgba(255,255,255,0.3)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+  });
+  const beamTex = () => tex("beam", 64, 256, (x, w, h) => {
+    const v = x.createLinearGradient(0, h, 0, 0); v.addColorStop(0, "rgba(255,255,255,1)"); v.addColorStop(0.6, "rgba(255,255,255,0.35)"); v.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = v; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = "destination-in";
+    const hz = x.createLinearGradient(0, 0, w, 0); hz.addColorStop(0, "rgba(0,0,0,0)"); hz.addColorStop(0.5, "rgba(0,0,0,1)"); hz.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = hz; x.fillRect(0, 0, w, h);
+  });
+  const slashTex = () => tex("slash", 256, 48, (x, w, h) => {
+    const v = x.createLinearGradient(0, 0, 0, h); v.addColorStop(0, "rgba(255,255,255,0)"); v.addColorStop(0.5, "rgba(255,255,255,1)"); v.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = v; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = "destination-in";
+    const hz = x.createLinearGradient(0, 0, w, 0); hz.addColorStop(0, "rgba(0,0,0,0)"); hz.addColorStop(0.25, "rgba(0,0,0,1)"); hz.addColorStop(0.8, "rgba(0,0,0,1)"); hz.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = hz; x.fillRect(0, 0, w, h);
+  });
+  const addMat = (map, color) => ({ map, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide });
+  function shockRing(pos, color = 0xffe6a0, size = 0.2, dur = 0.6) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial(addMat(fxRingTex(), color)));
+    m.rotation.x = -Math.PI / 2; m.position.set(pos.x, pos.y + 0.004, pos.z); m.scale.setScalar(size * 0.15); m.renderOrder = 58;
+    root.add(m); fxList.push({ m, age: 0, dur, size, kind: "ring" });
+  }
+  function beam(pos, color = 0xffe6a0, w = 0.06, h = 0.24, dur = 0.7) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial(addMat(beamTex(), color)));
+    m.center.set(0.5, 0); m.position.copy(pos); m.scale.set(w, 0.01, 1); m.renderOrder = 59;
+    root.add(m); fxList.push({ m, age: 0, dur, w, h, kind: "beam" });
+  }
+  function slash(from, to, color = 0xff9060, dur = 0.3) {
+    const dx = to.x - from.x, dz = to.z - from.z, len = Math.hypot(dx, dz) || 0.05;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial(addMat(slashTex(), color)));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-dz, dx);
+    m.position.set((from.x + to.x) / 2, Math.max(from.y, to.y) + 0.02, (from.z + to.z) / 2); m.renderOrder = 59;
+    root.add(m); fxList.push({ m, age: 0, dur, len, kind: "slash" });
+  }
+  const shakes = [];
+  function shake(obj, amp = 0.006, dur = 0.45) { shakes.push({ obj, base: obj.position.clone(), age: 0, dur, amp }); }
+  /** The ring + light column every summon gets, tinted by the card's attribute (stronger for big monsters). */
+  function summonFx(def, pos, big = false, color = attrColor(def)) {
+    shockRing(pos, color, big ? 0.34 : 0.22, big ? 0.8 : 0.55);
+    beam(pos, color, big ? 0.075 : 0.05, big ? 0.34 : 0.2, big ? 0.9 : 0.6);
+    if (big) shockRing(pos, 0xffffff, 0.22, 0.5);
+  }
   function popup(text, pos, color) {                  // a floating number
     const m = UI.makePanel(0.1, 0.04, UI.drawBanner, { order: 59 });
     m.userData.redraw({ text, color });
@@ -641,11 +695,20 @@ export function createDuelScene(env) {
     root.add(m); fxList.push({ m, age: 0, dur: 1.3, kind: "pop", y0: pos.y });
   }
   function updateFx(dt) {
+    for (let i = shakes.length - 1; i >= 0; i--) {
+      const h = shakes[i]; h.age += dt;
+      const k = clamp01(h.age / h.dur), a = h.amp * (1 - k);
+      h.obj.position.set(h.base.x + Math.sin(h.age * 70) * a, h.base.y + Math.cos(h.age * 90) * a * 0.6, h.base.z);
+      if (k >= 1) { h.obj.position.copy(h.base); shakes.splice(i, 1); }
+    }
     for (let i = fxList.length - 1; i >= 0; i--) {
       const e = fxList[i];
       e.age += dt;
       const k = clamp01(e.age / e.dur);
-      if (e.kind === "flash") { e.m.scale.setScalar(e.size * (0.4 + 0.9 * k)); e.m.material.opacity = (1 - k) * (1 - k); }
+      if (e.kind === "ring") { const ek = 1 - Math.pow(1 - k, 3); e.m.scale.setScalar(e.size * (0.15 + 0.85 * ek)); e.m.material.opacity = Math.pow(1 - k, 1.5) * 0.95; }
+      else if (e.kind === "beam") { const ek = 1 - Math.pow(1 - clamp01(k * 3), 2); e.m.scale.set(e.w * (1 - 0.5 * k), e.h * ek, 1); e.m.material.opacity = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65; }
+      else if (e.kind === "slash") { e.m.scale.set(e.len * (0.4 + 0.8 * clamp01(k * 2.5)), 0.03 * (1 - k * 0.6), 1); e.m.material.opacity = k < 0.3 ? 1 : 1 - (k - 0.3) / 0.7; }
+      else if (e.kind === "flash") { e.m.scale.setScalar(e.size * (0.4 + 0.9 * k)); e.m.material.opacity = (1 - k) * (1 - k); }
       else if (e.kind === "burst") {
         e.vel.forEach((v, j) => { v.y -= e.gravity * dt; e.arr[j * 3] += v.x * dt; e.arr[j * 3 + 1] += v.y * dt; e.arr[j * 3 + 2] += v.z * dt; });
         e.m.geometry.attributes.position.needsUpdate = true; e.m.material.opacity = 1 - k;
@@ -704,7 +767,7 @@ export function createDuelScene(env) {
         say(`${ev.p === 0 ? "You summon" : "Opponent summons"} ${dcs.get(ev.uid).def.name}`, ev.p);
         await sleep(0.28);
         const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
-        flash(pos, 0xffe6a0, 0.17, 0.5);
+        flash(pos, attrColor(dc.def), 0.17, 0.5); summonFx(dc.def, pos, dc.def.atk >= 2000);
         if (dc.def.atk >= 2000) { burst(pos, { count: 36, color: 0xffd970 }); env.pulse(0.3, 30); }
         await sleep(0.3); break;
       }
@@ -714,7 +777,7 @@ export function createDuelScene(env) {
         say(`${ev.p === 0 ? "You Fusion Summon" : "Opponent Fusion Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
         await sleep(0.35);
         const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
-        flash(pos, 0xdf88ff, 0.25, 0.7);
+        flash(pos, 0xdf88ff, 0.25, 0.7); summonFx(dc.def, pos, true, 0xdf88ff);
         burst(pos, { count: 42, color: 0xdf88ff, speed: 0.35 }); env.pulse(0.4, 40);
         await sleep(0.35); break;
       }
@@ -724,7 +787,7 @@ export function createDuelScene(env) {
         say(`${ev.p === 0 ? "You Ritual Summon" : "Opponent Ritual Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
         await sleep(0.35);
         const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
-        flash(pos, 0x3498db, 0.25, 0.7);
+        flash(pos, 0x3498db, 0.25, 0.7); summonFx(dc.def, pos, true, 0x3498db);
         burst(pos, { count: 42, color: 0x3498db, speed: 0.35 }); env.pulse(0.4, 40);
         await sleep(0.35); break;
       }
@@ -734,7 +797,7 @@ export function createDuelScene(env) {
         say(`${ev.p === 0 ? "You Synchro Summon" : "Opponent Synchro Summons"} ${dcs.get(ev.uid).def.name}!`, ev.p);
         await sleep(0.35);
         const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
-        flash(pos, 0xffffff, 0.28, 0.7);
+        flash(pos, 0xffffff, 0.28, 0.7); summonFx(dc.def, pos, true, 0xf5f6fa);
         burst(pos, { count: 48, color: 0xf5f6fa, speed: 0.38 }); env.pulse(0.4, 40);
         await sleep(0.35); break;
       }
@@ -781,9 +844,11 @@ export function createDuelScene(env) {
       case "battle": case "directAttack": {
         const a = dcs.get(ev.uid ?? ev.attacker), tuid = ev.target;
         const t = tuid != null ? cardPos(dcs.get(tuid)) : zonePos(1 - a.v.ctrl, "mz", 2).setZ(a.v.ctrl === 0 ? -0.1 : 0.1);
+        const from = cardPos(a);
         a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.85); a.offT.y += 0.02;
         sfx("whoosh", 0.7, 1.4);
         await sleep(0.2);
+        slash(from, t, attrColor(a.def), 0.32); shockRing(t, 0xff9060, 0.2, 0.4);
         flash(t, 0xff9060, 0.22, 0.5); burst(t, { count: 30, color: 0xffa070, speed: 0.3 }); sfx("rip", 0.45, 1.6); env.pulse(0.6, 60);
         await sleep(0.12);
         a.offT.set(0, 0, 0); a.aim = false; a.glowT = 0;
@@ -799,7 +864,8 @@ export function createDuelScene(env) {
         if (ev.reason === "battle" || ev.reason === "destroy" || ev.reason === "noZone") {
           const at = cardPos(dc);
           say(`${dc.def.name} is destroyed`);
-          flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); sfx("rip", 0.5, 1.2);
+          flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); shockRing(at, 0xff6030, 0.26, 0.5);
+          burst(at, { count: 18, color: attrColor(dc.def), speed: 0.5, size: 0.006, life: 0.7 }); sfx("rip", 0.5, 1.2);
           if (dc.v.faceUp === false) { dc.v.faceUp = true; retarget(); await sleep(0.2); }
           await sleep(0.2);
         }
@@ -812,7 +878,12 @@ export function createDuelScene(env) {
         const at = new THREE.Vector3(i === 0 ? -0.278 : 0.278, 0.06, i === 0 ? 0.105 : -0.105);
         popup((ev.t === "damage" ? "-" : "+") + ev.amount, at, ev.t === "damage" ? UI.THEME.red : UI.THEME.mint);
         say(`${lastSource ? lastSource + ": " : ""}${i === 0 ? "you" : "the opponent"} ${ev.t === "damage" ? "take" + (i === 0 ? "" : "s") : "gain" + (i === 0 ? "" : "s")} ${ev.amount} ${ev.t === "damage" ? "damage" : "Life Points"}`, ev.p);
-        if (ev.t === "damage") { sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("hit"); } else sfx("twinkle", 0.5, 1.3);
+        if (ev.t === "damage") {
+          sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("hit");
+          const big = ev.amount >= 1500;
+          shake(l.mesh, big ? 0.012 : 0.006, big ? 0.7 : 0.45); shockRing(at.clone().setY(0.012), UI.THEME.red, big ? 0.3 : 0.18, 0.6); flash(at, 0xff3040, big ? 0.3 : 0.18, 0.5);
+          if (big) burst(at, { count: 30, color: 0xff6070, speed: 0.3 });
+        } else { sfx("twinkle", 0.5, 1.3); shockRing(at.clone().setY(0.012), UI.THEME.mint, 0.2, 0.7); beam(at.clone().setY(0.012), UI.THEME.mint, 0.04, 0.12, 0.7); }
         await sleep(1.1); break;
       }
       case "effect": {
@@ -1171,9 +1242,17 @@ export function createDuelScene(env) {
     const mine = s.winner === 0, draw = s.winner === -1;
     awaiting = false; self.humanTurnPrompt = true;
     showBanner(draw ? "DRAW" : mine ? "VICTORY" : "DEFEAT", draw ? UI.THEME.blue : mine ? UI.THEME.gold : UI.THEME.red, 99);
-    if (mine) { burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win"); }
-    else { sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose"); }
-    setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", s.winReason === "deckout" ? "A deck ran out of cards" : s.winReason === "exodia" ? "Exodia the Forbidden One: all five pieces in hand" : "");
+    const mid = new THREE.Vector3(0, 0.02, 0);
+    if (mine) {
+      burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win");
+      for (let i = 0; i < 5; i++) { beam(zonePos(0, "mz", i), 0xffd970, 0.07, 0.5, 1.8); shockRing(zonePos(0, "mz", i), 0xffe6a0, 0.3, 1.2); }
+      shockRing(mid, 0xffd970, 0.8, 1.6); flash(new THREE.Vector3(0, 0.1, 0), 0xffe6a0, 0.7, 1.4);
+    } else {
+      sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose");
+      if (!draw) { shockRing(mid, 0xff4050, 0.8, 1.6); flash(new THREE.Vector3(0, 0.08, 0), 0xff3040, 0.7, 1.6); for (let i = 0; i < 5; i++) shockRing(zonePos(1, "mz", i), 0xff5060, 0.24, 1.1); }
+    }
+    const left = `Turn ${s.turn} · ${s.players[0].lp} LP left · opponent ${s.players[1].lp} LP`;
+    setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", (s.winReason === "deckout" ? "A deck ran out of cards · " : s.winReason === "exodia" ? "Exodia the Forbidden One: all five pieces in hand · " : "") + left);
     setButtons([{ where: "center", text: "Rematch", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined, first: 1 - s.first }) },
       { where: "center", text: "Back to menu", run: () => env.leave() }]);
     self.over = true;

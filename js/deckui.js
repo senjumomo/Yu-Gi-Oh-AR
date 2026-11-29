@@ -69,14 +69,12 @@ export function initDeckUI({ loadJson = (u) => fetch(u).then((r) => r.json()) } 
   function renderOpp() {
     const box = $('oppPills');
     box.innerHTML = '';
-    const mk = (id, label) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'pill' + (oppId === id ? ' sel' : ''); b.textContent = label;
-      b.addEventListener('click', () => { oppId = id; pref.set('opp', id); renderOpp(); });
-      box.appendChild(b);
-    };
+    const sel = document.createElement('select'); sel.className = 'bigSel'; sel.setAttribute('aria-label', 'Opponent deck');
+    const mk = (id, label) => { const o = document.createElement('option'); o.value = id; o.textContent = label; if (oppId === id) o.selected = true; sel.appendChild(o); };
     mk('surprise', 'Surprise me');
     for (const d of decks()) mk(d.id, d.name);
+    sel.addEventListener('change', () => { oppId = sel.value; pref.set('opp', oppId); });
+    box.appendChild(sel);
   }
   function refresh() { users = store.list(); if (!byId(mineId)) mineId = presets[0].id; if (oppId !== 'surprise' && !byId(oppId)) oppId = 'surprise'; renderRail(); renderOpp(); }
 
@@ -184,22 +182,28 @@ export function initDeckUI({ loadJson = (u) => fetch(u).then((r) => r.json()) } 
       if (!DL.ALL.cards) { $('bSetInfo').textContent = 'Loading every card…'; try { await DL.loadAll(loadJson); } catch (e) { B.scope = 'playable'; toast('Could not load the full card list'); } }
       renderFilters(); renderPool();
     });
-    for (const [code, set] of [['all', null], ...Object.entries(DL.ALL.sets)]) {
-      sp(set ? set.name : 'All sets', B.set === code, async () => {
-        B.set = code;
-        if (code !== 'all' && !DL.ALL.cards) { try { await DL.loadAll(loadJson); } catch (e) { toast('Could not load the set lists'); B.set = 'all'; } }
-        renderFilters(); renderPool();
-      });
+    const row = document.createElement('div'); row.className = 'selRow';
+    const mkSel = (label, opts, value, onChange) => {
+      const w = document.createElement('label'); w.className = 'selBox'; w.textContent = label;
+      const sel = document.createElement('select');
+      for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === value) o.selected = true; sel.appendChild(o); }
+      sel.addEventListener('change', () => onChange(sel.value)); w.appendChild(sel); row.appendChild(w);
+    };
+    const setOpts = [['all', 'All sets']];
+    for (const [code, set] of Object.entries(DL.ALL.sets)) {
+      const pr = DL.ALL.cards ? DL.setProgress(code) : null;
+      setOpts.push([code, set.name + (pr ? ` (${pr.playable}/${pr.total} playable)` : '')]);
     }
+    mkSel('Set', setOpts, B.set, async (code) => {
+      B.set = code;
+      if (code !== 'all' && !DL.ALL.cards) { try { await DL.loadAll(loadJson); } catch (e) { toast('Could not load the set lists'); B.set = 'all'; } }
+      renderFilters(); renderPool();
+    });
+    if (B.kind !== 'spell' && B.kind !== 'trap') mkSel('Type', [['all', 'Any type'], ...typesInPool().map((t) => [t, t])], B.type, (t) => { B.type = t; renderFilters(); renderPool(); });
+    scope.appendChild(row);
     const info = $('bSetInfo'), prog = B.set !== 'all' && DL.ALL.cards ? DL.setProgress(B.set) : null;
     info.textContent = prog ? `${prog.name}: ${prog.playable} of ${prog.total} cards playable` + (prog.missing.length ? ` · still to do: ${prog.missing.map((m) => m.name).slice(0, 12).join(', ')}${prog.missing.length > 12 ? '…' : ''}` : ' · complete!') : '';
-    const types = $('bTypes'); types.innerHTML = '';
-    if (B.kind === 'spell' || B.kind === 'trap') return;
-    for (const t of ['all', ...typesInPool()]) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'pill' + (B.type === t ? ' sel' : ''); b.textContent = t === 'all' ? 'Any type' : t;
-      b.addEventListener('click', () => { B.type = t; renderFilters(); renderPool(); });
-      types.appendChild(b);
-    }
+    $('bTypes').innerHTML = '';
   }
   function openBuilder(deck) {
     const copy = deck && deck.kind === 'preset';
