@@ -365,12 +365,28 @@ spell('polymerization', 'Polymerization', 'normal',
       },
       pickMat2: (H, s, link, picked) => {
         const mat2Uid = picked[0];
-        H.fusionSummon(s, link.fusionUid, link.ctrl, [link.mat1Uid, mat2Uid]);
+        link.mat2Uid = mat2Uid;
+        const fusionDef = H.def(s.cards[link.fusionUid]);
+        if (!fusionDef) return;
+        if (fusionDef.materials.length === 2) {
+          H.fusionSummon(s, link.fusionUid, link.ctrl, [link.mat1Uid, mat2Uid]);
+          return;
+        }
+        const mats = fusionDef.materials;
+        const pool = H.availableMaterials(s, link.ctrl);
+        const hasFree = H.freeMZ(s, link.ctrl) > 0;
+        const opts = H.getValidThirdMaterials(s.cards, mats, pool, hasFree, link.mat1Uid, mat2Uid);
+        if (!opts.length) return;
+        H.ask(s, { player: link.ctrl, kind: 'material', options: opts, count: 1, stage: 'pickMat3', link });
+      },
+      pickMat3: (H, s, link, picked) => {
+        const mat3Uid = picked[0];
+        H.fusionSummon(s, link.fusionUid, link.ctrl, [link.mat1Uid, link.mat2Uid, mat3Uid]);
       },
     },
   });
 
-// LOB Fusion Monsters (10)
+// LOB Fusion Monsters (10) + Blue-Eyes Ultimate Dragon
 fusionMonster('fusionist', 'Fusionist', 3, 900, 700, 'Beast', 'EARTH', ['Petit Angel', 'Mystical Sheep #2']);
 fusionMonster('metal_dragon', 'Metal Dragon', 6, 1850, 1700, 'Machine', 'WIND', ['Steel Ogre Grotto #1', 'Lesser Dragon']);
 fusionMonster('darkfire_dragon', 'Darkfire Dragon', 4, 1500, 1250, 'Dragon', 'DARK', ['Firegrass', 'Petit Dragon']);
@@ -381,6 +397,7 @@ fusionMonster('flame_ghost', 'Flame Ghost', 3, 1000, 800, 'Zombie', 'DARK', ['Sk
 fusionMonster('gaia_the_dragon_champion', 'Gaia the Dragon Champion', 7, 2600, 2100, 'Dragon', 'WIND', ['Gaia The Fierce Knight', 'Curse of Dragon']);
 fusionMonster('dragoness_the_wicked_knight', 'Dragoness the Wicked Knight', 3, 1200, 900, 'Warrior', 'WIND', ['Armaill', 'One-Eyed Shield Dragon']);
 fusionMonster('flower_wolf', 'Flower Wolf', 5, 1800, 1400, 'Beast', 'EARTH', ['Silver Fang', 'Darkworld Thorns']);
+fusionMonster('blue_eyes_ultimate_dragon', 'Blue-Eyes Ultimate Dragon', 12, 4500, 3800, 'Dragon', 'LIGHT', ['Blue-Eyes White Dragon', 'Blue-Eyes White Dragon', 'Blue-Eyes White Dragon']);
 
 // MRD Fusion Monsters (15)
 fusionMonster('skull_knight', 'Skull Knight', 7, 2650, 2250, 'Spellcaster', 'DARK', ['Tainted Wisdom', 'Ancient Brain']);
@@ -824,6 +841,10 @@ const META = {
  "labyrinth_tank": {
   "ygo": 99551425,
   "rarity": "Rare"
+ },
+ "blue_eyes_ultimate_dragon": {
+  "ygo": 23995346,
+  "rarity": "Secret Rare"
  }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

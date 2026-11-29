@@ -229,7 +229,7 @@ import * as DL from '../js/decklib.js';
 test('the Legend of Blue Eyes decks are legal and only use cards from that set; every deck can play whole duels against the others', () => {
   const lob = new Set(JSON.parse(fs.readFileSync(new URL('../data/sets.json', import.meta.url))).LOB.ids);
   const decks = DL.presetDecks().filter((d) => d.id.startsWith('lob:'));
-  assert.equal(decks.length, 5);
+  assert.equal(decks.length, 6);
   for (const d of decks) {
     assert.ok(DL.validateDeck(d.cards).ok, d.name + ': ' + DL.validateDeck(d.cards).errors);
     for (const k of d.cards) assert.ok(lob.has(CARDS[k].ygo), `${d.name}: ${CARDS[k].name} is not from Legend of Blue Eyes`);

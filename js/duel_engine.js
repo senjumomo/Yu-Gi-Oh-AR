@@ -241,52 +241,118 @@ export function availableMaterials(s, p) {
   return [...inHand, ...onField];
 }
 
+export function matchMaterials(defs, mats) {
+  if (!defs || !mats || defs.length !== mats.length) return false;
+  const remaining = [...mats];
+  for (const d of defs) {
+    const idx = remaining.findIndex((m) => matMatches(d, m));
+    if (idx < 0) return false;
+    remaining.splice(idx, 1);
+  }
+  return true;
+}
+
 export function findMaterialCombo(cards, mats, poolUids, hasFreeMZ) {
-  if (!mats || mats.length !== 2) return null;
-  for (let i = 0; i < poolUids.length; i++) {
-    for (let j = 0; j < poolUids.length; j++) {
-      if (i === j) continue;
-      const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]];
-      const d1 = def(c1), d2 = def(c2);
-      const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
-      if (!match) continue;
-      if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
-      return [poolUids[i], poolUids[j]];
+  if (!mats || (mats.length !== 2 && mats.length !== 3)) return null;
+  const n = mats.length;
+  if (n === 2) {
+    for (let i = 0; i < poolUids.length; i++) {
+      for (let j = 0; j < poolUids.length; j++) {
+        if (i === j) continue;
+        const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]];
+        if (!matchMaterials([def(c1), def(c2)], mats)) continue;
+        if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+        return [poolUids[i], poolUids[j]];
+      }
     }
+    return null;
+  }
+  if (n === 3) {
+    for (let i = 0; i < poolUids.length; i++) {
+      for (let j = 0; j < poolUids.length; j++) {
+        if (i === j) continue;
+        for (let k = 0; k < poolUids.length; k++) {
+          if (k === i || k === j) continue;
+          const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]], c3 = cards[poolUids[k]];
+          if (!matchMaterials([def(c1), def(c2), def(c3)], mats)) continue;
+          if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz' && c3.loc !== 'mz') continue;
+          return [poolUids[i], poolUids[j], poolUids[k]];
+        }
+      }
+    }
+    return null;
   }
   return null;
 }
 
-export function getValidFirstMaterials(cards, mats, poolUids, hasFreeMZ) {
+export function getValidNextMaterials(cards, mats, poolUids, hasFreeMZ, chosenUids = []) {
+  if (!mats) return [];
+  const n = mats.length;
+  const step = chosenUids.length;
   const valid = new Set();
-  for (let i = 0; i < poolUids.length; i++) {
-    for (let j = 0; j < poolUids.length; j++) {
-      if (i === j) continue;
-      const c1 = cards[poolUids[i]], c2 = cards[poolUids[j]];
-      const d1 = def(c1), d2 = def(c2);
-      const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
-      if (!match) continue;
-      if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
-      valid.add(poolUids[i]);
-      valid.add(poolUids[j]);
+  const available = poolUids.filter((u) => !chosenUids.includes(u));
+
+  if (n === 2) {
+    if (step === 0) {
+      for (let i = 0; i < available.length; i++) {
+        for (let j = 0; j < available.length; j++) {
+          if (i === j) continue;
+          const c1 = cards[available[i]], c2 = cards[available[j]];
+          if (!matchMaterials([def(c1), def(c2)], mats)) continue;
+          if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+          valid.add(available[i]);
+        }
+      }
+    } else if (step === 1) {
+      const c1 = cards[chosenUids[0]];
+      for (const uid of available) {
+        const c2 = cards[uid];
+        if (!matchMaterials([def(c1), def(c2)], mats)) continue;
+        if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
+        valid.add(uid);
+      }
+    }
+  } else if (n === 3) {
+    if (step === 0) {
+      for (let i = 0; i < available.length; i++) {
+        for (let j = 0; j < available.length; j++) {
+          if (i === j) continue;
+          for (let k = 0; k < available.length; k++) {
+            if (k === i || k === j) continue;
+            const c1 = cards[available[i]], c2 = cards[available[j]], c3 = cards[available[k]];
+            if (!matchMaterials([def(c1), def(c2), def(c3)], mats)) continue;
+            if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz' && c3.loc !== 'mz') continue;
+            valid.add(available[i]);
+          }
+        }
+      }
+    } else if (step === 1) {
+      const c1 = cards[chosenUids[0]];
+      for (let j = 0; j < available.length; j++) {
+        for (let k = 0; k < available.length; k++) {
+          if (j === k) continue;
+          const c2 = cards[available[j]], c3 = cards[available[k]];
+          if (!matchMaterials([def(c1), def(c2), def(c3)], mats)) continue;
+          if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz' && c3.loc !== 'mz') continue;
+          valid.add(available[j]);
+        }
+      }
+    } else if (step === 2) {
+      const c1 = cards[chosenUids[0]], c2 = cards[chosenUids[1]];
+      for (const uid of available) {
+        const c3 = cards[uid];
+        if (!matchMaterials([def(c1), def(c2), def(c3)], mats)) continue;
+        if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz' && c3.loc !== 'mz') continue;
+        valid.add(uid);
+      }
     }
   }
   return [...valid];
 }
 
-export function getValidSecondMaterials(cards, mats, poolUids, hasFreeMZ, mat1Uid) {
-  const c1 = cards[mat1Uid], d1 = def(c1);
-  const valid = [];
-  for (const uid of poolUids) {
-    if (uid === mat1Uid) continue;
-    const c2 = cards[uid], d2 = def(c2);
-    const match = (matMatches(d1, mats[0]) && matMatches(d2, mats[1])) || (matMatches(d1, mats[1]) && matMatches(d2, mats[0]));
-    if (!match) continue;
-    if (!hasFreeMZ && c1.loc !== 'mz' && c2.loc !== 'mz') continue;
-    valid.push(uid);
-  }
-  return valid;
-}
+export const getValidFirstMaterials = (cards, mats, poolUids, hasFreeMZ) => getValidNextMaterials(cards, mats, poolUids, hasFreeMZ, []);
+export const getValidSecondMaterials = (cards, mats, poolUids, hasFreeMZ, mat1Uid) => getValidNextMaterials(cards, mats, poolUids, hasFreeMZ, [mat1Uid]);
+export const getValidThirdMaterials = (cards, mats, poolUids, hasFreeMZ, mat1Uid, mat2Uid) => getValidNextMaterials(cards, mats, poolUids, hasFreeMZ, [mat1Uid, mat2Uid]);
 
 export function canFusionSummon(H, s, p) {
   const pool = availableMaterials(s, p);
@@ -332,7 +398,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, matMatches, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {

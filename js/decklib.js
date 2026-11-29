@@ -149,6 +149,13 @@ const LOB_DECKS = [
     'Spike Seadra': 3, 'Misairuzame': 3, 'Enchanting Mermaid': 3, 'Root Water': 3, 'Turtle Tiger': 3, 'Armored Starfish': 2, 'The Furious Sea King': 2, 'Tripwire Beast': 3, 'Aqua Madoor': 2,
     'Umi': 3, 'Power of Kaishin': 2, 'Electro-Whip': 2, 'Dark Hole': 1, 'Raigeki': 1, 'Pot of Greed': 1, 'Monster Reborn': 1, 'Final Flame': 1, 'Sparks': 1,
     'Trap Hole': 3 } },
+  { id: 'lob:legend_of_blue_eyes', name: 'Legend of Blue Eyes White Dragon', tag: 'Legend of Blue Eyes: the ultimate dragon, Polymerization, and the legendary classic lineup.', hero: 'Blue-Eyes White Dragon', cards: {
+    'Blue-Eyes White Dragon': 3, 'Curse of Dragon': 3, 'Red-Eyes Black Dragon': 2, 'Gaia The Fierce Knight': 2,
+    'Celtic Guardian': 3, 'Giant Soldier of Stone': 3, 'Silver Fang': 3, 'Mystical Elf': 3, 'Man-Eater Bug': 2,
+    'Polymerization': 3, 'Dragon Treasure': 2, 'Mountain': 2, 'Monster Reborn': 1, 'Pot of Greed': 1,
+    'Raigeki': 1, 'Dark Hole': 1, 'Swords of Revealing Light': 1,
+    'Trap Hole': 3, 'Two-Pronged Attack': 1 }, extra: {
+    'Blue-Eyes Ultimate Dragon': 3, 'Gaia the Dragon Champion': 2 } },
 ];
 /** The Legend of Blue Eyes decks (by card name), skipping a card the duel does not have. */
 function lobDecks() {
@@ -191,13 +198,34 @@ function mrdDecks() {
   });
 }
 
+// ---- Structure Decks -----------------------------------------------------------------------------------------
+const STRUCTURE_DECKS = [
+  { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, sacrifice, and summon the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
+    'Blue-Eyes White Dragon': 3, 'Summoned Skull': 2, 'Curse of Dragon': 2, 'Battle Steer': 3,
+    '7 Colored Fish': 3, 'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 3, 'Man-Eater Bug': 2,
+    'Polymerization': 3, 'Dragon Treasure': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Graceful Charity': 1,
+    'Raigeki': 1, 'Dark Hole': 1, 'Change of Heart': 1,
+    'Mirror Force': 1, 'Trap Hole': 2, 'Magic Cylinder': 1, 'Bottomless Trap Hole': 1 }, extra: {
+    'Blue-Eyes Ultimate Dragon': 3 } },
+];
+/** The Structure Decks (by card name), skipping a card the duel does not have. */
+function structureDecks() {
+  const byName = new Map(cardsList().map((c) => [c.name, c.id]));
+  return STRUCTURE_DECKS.map((d) => {
+    const keys = [], extraKeys = [];
+    for (const [name, n] of Object.entries(d.cards)) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) keys.push(k); }
+    for (const [name, n] of Object.entries(d.extra || {})) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) extraKeys.push(k); }
+    return { id: d.id, name: d.name, tag: d.tag, cards: sortDeck(keys), extra: sortDeck(extraKeys), hero: byName.get(d.hero) || keys[0], kind: 'preset' };
+  });
+}
+
 /** All ready-made decks: the two hand-tuned starters, then one per theme. */
 export function presetDecks() {
   const starters = [
     { id: 'theme:starter-dragons', name: 'Dragons & Warriors', tag: 'The classic: big hitters and traps.', cards: sortDeck(STARTER_DECKS.dragons_and_warriors.cards), extra: [], hero: 'blue_eyes_white_dragon', kind: 'preset' },
     { id: 'theme:starter-casters', name: 'Spellcasters & Fiends', tag: 'Magic, monsters and tricks.', cards: sortDeck(STARTER_DECKS.spellcasters_and_fiends.cards), extra: [], hero: 'dark_magician', kind: 'preset' },
   ];
-  return [...starters, ...lobDecks(), ...mrdDecks(), ...THEMES.map(buildThemeDeck)];
+  return [...starters, ...lobDecks(), ...mrdDecks(), ...structureDecks(), ...THEMES.map(buildThemeDeck)];
 }
 
 // ---- import / export -----------------------------------------------------------------------------------------------------

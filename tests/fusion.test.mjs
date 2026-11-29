@@ -38,11 +38,11 @@ const activate = (s, uid, target) => do1(s, act(s, (a) => a.type === 'activate' 
 test('every Fusion monster has materials, ygo id, and rarity', () => {
   assert.ok(CARDS.polymerization && CARDS.polymerization.ygo === 24094653);
   const fusions = Object.values(CARDS).filter((c) => c.sub === 'fusion');
-  assert.equal(fusions.length, 25, 'exactly 25 fusion monsters (10 LOB + 15 MRD)');
+  assert.equal(fusions.length, 26, '26 fusion monsters (10 LOB + 15 MRD + Blue-Eyes Ultimate Dragon)');
   for (const f of fusions) {
     assert.ok(f.ygo > 0, `${f.name} has ygo id`);
     assert.ok(f.rarity, `${f.name} has rarity`);
-    assert.ok(Array.isArray(f.materials) && f.materials.length === 2, `${f.name} has 2 materials`);
+    assert.ok(Array.isArray(f.materials) && (f.materials.length === 2 || f.materials.length === 3), `${f.name} has 2 or 3 materials`);
   }
 });
 
@@ -229,4 +229,51 @@ test('AI plays duel with Extra Deck and Polymerization to completion without bre
     }
     assert.notEqual(s.winner, null, `seed ${seed} finished`);
   }
+});
+
+test('Polymerization: 3-material Fusion Summon Blue-Eyes Ultimate Dragon using 3 Blue-Eyes White Dragons', () => {
+  const s = board({ extra: ['blue_eyes_ultimate_dragon'] }), me = s.turnPlayer;
+  const poly = testing.place(s, me, 'polymerization', 'hand');
+  const be1 = testing.place(s, me, 'blue_eyes_white_dragon', 'hand');
+  const be2 = testing.place(s, me, 'blue_eyes_white_dragon', 'hand');
+  const be3 = testing.place(s, me, 'blue_eyes_white_dragon', 'mz', { faceUp: true });
+
+  assert.ok(has(s, (a) => a.type === 'activate' && a.uid === poly));
+  activate(s, poly);
+
+  // Stage 1: Choose Fusion Monster from Extra Deck
+  assert.ok(s.choice && s.choice.stage === 'pickFusion');
+  const fusionCard = s.players[me].extra[0];
+  choose(s, fusionCard);
+
+  // Stage 2: Choose first material
+  assert.ok(s.choice && s.choice.stage === 'pickMat1');
+  assert.ok(s.choice.options.includes(be1));
+  assert.ok(s.choice.options.includes(be2));
+  assert.ok(s.choice.options.includes(be3));
+  choose(s, be1);
+
+  // Stage 3: Choose second material
+  assert.ok(s.choice && s.choice.stage === 'pickMat2');
+  assert.ok(!s.choice.options.includes(be1), 'already picked');
+  assert.ok(s.choice.options.includes(be2));
+  assert.ok(s.choice.options.includes(be3));
+  choose(s, be2);
+
+  // Stage 4: Choose third material
+  assert.ok(s.choice && s.choice.stage === 'pickMat3');
+  assert.ok(!s.choice.options.includes(be1) && !s.choice.options.includes(be2));
+  assert.ok(s.choice.options.includes(be3));
+  choose(s, be3);
+
+  // Resolution: Blue-Eyes Ultimate Dragon summoned with 4500 ATK
+  assert.equal(s.cards[fusionCard].loc, 'mz');
+  assert.equal(s.cards[fusionCard].pos, 'atk');
+  assert.equal(s.cards[fusionCard].faceUp, true);
+  assert.equal(CARDS[s.cards[fusionCard].id].atk, 4500);
+
+  // All 3 materials sent to GY as fusion
+  assert.equal(s.cards[be1].loc, 'gy');
+  assert.equal(s.cards[be2].loc, 'gy');
+  assert.equal(s.cards[be3].loc, 'gy');
 });
