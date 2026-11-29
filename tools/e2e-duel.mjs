@@ -198,6 +198,77 @@ await clickCard(upm); await clickBtn("Defense Position"); await h.sleep(900);
 ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].pos, upm)) === "def", "E. a monster can be switched to Defense Position");
 await h.shot("4e-positions");
 
+// F. Sangan: its search opens your Deck (a long list, so it pages) and you pick the card to add
+await scenario("31");
+const sangan = await place(0, "sangan", "mz", { faceUp: true, summonTurn: 0 });
+const bigDragon = await place(0, "blue_eyes_white_dragon", "deck");
+const dh = await place(0, "dark_hole", "hand");
+await h.sleep(500);
+await clickCard(dh); await clickBtn("Activate");
+await h.wait(() => __packvr.duel.debug.s.choice && __packvr.duel.debug.pending().awaiting, null, "Sangan's search", 30000);
+await h.sleep(500);
+await h.shot("5f-search");
+ok((await h.hook(() => __packvr.duel.debug.s.choice.kind)) === "deck" && !!(await where.button("More cards › (1/2)")), "F. Sangan opens your Deck for you to pick from, with a page button");
+ok(!(await where.viewerCard(bigDragon)), "F. Blue-Eyes (3000 ATK) is not on offer");
+const handBefore = await h.hook(() => __packvr.duel.debug.s.players[0].hand.length);
+const first = await h.hook(() => __packvr.duel.debug.viewerCards[0].owner.uid);
+await click(await where.viewerCard(first), "first offered card");
+await h.sleep(1500);
+ok((await locOf(first)) === "hand" && (await h.hook(() => __packvr.duel.debug.s.players[0].hand.length)) === handBefore + 1, "F. tapping a card in the list adds it to your hand");
+
+// G. Graceful Charity: draw 3, then tap two cards of your hand to discard
+await scenario("32");
+const gc = await place(0, "graceful_charity", "hand");
+await h.sleep(500);
+await clickCard(gc); await clickBtn("Activate");
+await h.wait(() => __packvr.duel.debug.s.choice && __packvr.duel.debug.pending().awaiting, null, "the discard choice", 30000);
+await h.sleep(500);
+await h.shot("5g-charity");
+const pick2 = await h.hook(() => __packvr.duel.debug.s.choice.options.slice(0, 2));
+await clickCard(pick2[0]); await h.sleep(900);
+ok((await h.hook(() => __packvr.duel.debug.s.choice?.picked.length)) === 1, "G. one discard down, one to go");
+await clickCard(pick2[1]); await h.sleep(1200);
+ok((await h.hook(() => __packvr.duel.debug.s.players[0].hand.length)) === 1 && !(await h.hook(() => __packvr.duel.debug.s.choice)), "G. after two discards you hold the 1 card left");
+
+// H. Man-Eater Bug: Flip Summon it, then tap the monster to destroy
+await scenario("33");
+const bug = await place(0, "man_eater_bug", "mz", { faceUp: false, pos: "def", setTurn: 0, summonTurn: 0 });
+const foe = await place(1, "battle_ox", "mz", { faceUp: true });
+await h.sleep(500);
+await clickCard(bug); await clickBtn("Flip Summon");
+await h.wait(() => __packvr.duel.debug.s.choice && __packvr.duel.debug.pending().awaiting, null, "the flip target choice", 30000);
+await h.sleep(400);
+await h.shot("5h-flip-target");
+await clickCard(foe); await h.sleep(1500);
+ok((await locOf(foe)) === "gy" && (await locOf(bug)) === "mz", "H. a Flip effect asks for a target and destroys it");
+
+// I. Equip Spell: pick the Warrior to equip; its plate shows the bonus
+await scenario("34");
+const axe2 = await place(0, "axe_raider", "mz", { faceUp: true, summonTurn: 0 });
+await place(0, "celtic_guardian", "mz", { faceUp: true, summonTurn: 0 });
+const sword = await place(0, "legendary_sword", "hand");
+await h.sleep(500);
+await clickCard(sword); await clickBtn("Activate");
+ok((await uiState()).mode?.kind === "target", "I. an Equip Spell asks which monster to equip");
+await clickCard(axe2); await h.sleep(1500);
+ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].atkMod, axe2)) === 300, "I. the chosen monster gains +300");
+await h.shot("5i-equip");
+ok(await h.hook((u) => { const dc = __packvr.duel.debug.dcs.get(u); return !!dc.stat && dc.stat.visible && dc.statKey.startsWith("2000/1450"); }, axe2), "I. its ATK/DEF plate shows the new 2000/1450");
+
+// J. Change of Heart: take a monster, then end the turn and it goes home
+await scenario("35");
+const dragon = await place(1, "blue_eyes_white_dragon", "mz", { faceUp: true });
+await place(1, "silver_fang", "mz", { faceUp: true });
+const coh = await place(0, "change_of_heart", "hand");
+await h.sleep(500);
+await clickCard(coh); await clickBtn("Activate");
+ok((await uiState()).mode?.kind === "target", "J. Change of Heart asks which monster to take");
+await clickCard(dragon); await h.sleep(1500);
+ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 0, "J. you control the dragon");
+await h.shot("5j-control");
+await clickBtn("End Turn"); await h.sleep(1500);
+ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 1, "J. it goes back to its owner at the End Phase");
+
 ok((await h.hook(() => __packvr.duel.drift)) === 0, "the scenarios never drifted either");
 
 // ================= 2. the AI plays both sides to the end ======================================================
