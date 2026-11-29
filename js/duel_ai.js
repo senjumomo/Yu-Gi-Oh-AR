@@ -6,6 +6,7 @@ import { monsters, spellTraps, atk, dfn, def, legalActions } from './duel_engine
 const nameOf = (s, uid) => s.cards[uid].id;
 
 export function chooseAction(s) {
+  curState = s;
   const acts = legalActions(s);
   const p = s.waiting;
   const me = s.players[p], opp = s.players[1 - p];
@@ -27,6 +28,13 @@ export function chooseAction(s) {
     // 0. Synchro Summon if possible
     const synchros = acts.filter((x) => x.type === 'synchro');
     if (synchros.length) return synchros.sort((a, b) => (def(s.cards[b.uid]).atk || 0) - (def(s.cards[a.uid]).atk || 0))[0];
+
+    // 0b. Monster Ignition effects (Cannon Soldier, Catapult Turtle)
+    for (const a of acts.filter((x) => x.type === 'activate' && def(s.cards[x.uid]).kind === 'monster' && x.target != null)) {
+      const id = nameOf(s, a.uid), best = cheapest(acts, a), fodder = s.cards[best.target];
+      if (id === 'cannon_soldier' && (opp.lp <= 500 * Math.min(2, myMons.length) || (atk(fodder) <= 800 && opp.lp <= 3000))) return best;
+      if (id === 'catapult_turtle' && (opp.lp <= Math.floor(atk(fodder) / 2) || (atk(fodder) <= 1000 && opp.lp <= 2500))) return best;
+    }
 
     // 1. Spells worth playing
     for (const a of acts.filter((x) => x.type === 'activate')) {
@@ -143,6 +151,12 @@ function cardValue(s, uid) {
   return keep[c.id] || 2;
 }
 
+/** Of several ways to activate the same card (one per card that could pay its cost), the one that costs the least. */
+function cheapest(acts, a) {
+  const same = acts.filter((x) => x.type === 'activate' && x.uid === a.uid && (x.effectIdx || 0) === (a.effectIdx || 0));
+  return same.sort((x, y) => (x.target == null ? 0 : cardValue(curState, x.target)) - (y.target == null ? 0 : cardValue(curState, y.target)))[0] || a;
+}
+let curState = null;
 function chooseResponse(s, p, acts) {
   const pass = acts.find((x) => x.type === 'pass');
   const trig = s.prio.trigger;
@@ -162,6 +176,11 @@ function chooseResponse(s, p, acts) {
       if (id === 'magic_cylinder' && power >= 1200) return a;
       if (id === 'negate_attack' && (power >= 1800 || me.lp <= power + 1000)) return a;
     }
+    const top = s.chain[s.chain.length - 1], topCard = top && s.cards[top.uid];
+    if (id === 'magic_jammer' && topCard && top.ctrl !== p && def(topCard).kind === 'spell') return cheapest(acts, a);
+    if (id === 'seven_tools_of_the_bandit' && me.lp > 2000 && topCard && top.ctrl !== p && def(topCard).kind === 'trap') return a;
+    if (id === 'solemn_judgment' && me.lp > 3000 && ((a.effectIdx === 1 && topCard && top.ctrl !== p) || (!a.effectIdx && trig && trig.kind === 'summoned' && atk(s.cards[trig.uid]) >= 1800))) return a;
+    if (id === 'horn_of_heaven' && trig && trig.kind === 'summoned' && !s.chain.length && atk(s.cards[trig.uid]) >= 1800) return cheapest(acts, a);
     if (trig && trig.kind === 'summoned' && !s.chain.length && (id === 'trap_hole' || id === 'bottomless_trap_hole')) return a;
     if (id === 'dragon_capture_jar' && !s.chain.length) {
       const dr = (list) => list.filter((c) => c.faceUp && c.pos === 'atk' && def(c).type === 'Dragon').length;

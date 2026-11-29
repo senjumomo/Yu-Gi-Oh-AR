@@ -17,6 +17,10 @@
 //   summoned   on a summon trap: 'destroy' | 'banish' the summoned monster
 //   equip      { type, atk, def }: equip to your face-up monster of that type
 //   field      { up: [types], down: [types] }: a Field Spell, ±200 ATK/DEF while face-up
+//   cost       paid when activated: { lp: n | 'half' } | { discard: 1 } (you pick the card) | { tribute: 1 } (you pick the monster)
+//   counter    a Counter Trap (use speed 3): 'spell' | 'trap' | 'spelltrap' negates the activation just made and destroys the card
+//              (the Summon version is `when: { opp: 'summon' }, summoned: 'destroy'`)
+//   oncePerTurn: true   this effect can be activated once per turn (a monster's own effect, a Quick effect...)
 // A selector `sel` is { who: 'opp'|'me'|'both', kind: 'monster'|'spell'|'trap'|'spelltrap', faceUp, pos, type, other }.
 
 const sides = (who, ctrl) => (who === 'me' ? [ctrl] : who === 'both' ? [0, 1] : [1 - ctrl]);
@@ -56,9 +60,32 @@ export function fx(spec) {
   if (w && w.opp === 'attack') e.trigger = 'attackDeclared';
   if (w && w.opp === 'summon') e.trigger = 'summoned';
 
+  if (spec.oncePerTurn) e.oncePerTurn = true;
+  const cost = spec.cost;
+  if (cost) {
+    const lpCost = (s, ctrl) => (cost.lp === 'half' ? Math.floor(s.players[ctrl].lp / 2 / 50) * 50 : cost.lp);
+    e.canPay = (H, s, ctrl) => (cost.lp ? s.players[ctrl].lp > lpCost(s, ctrl) : true)
+      && (cost.discard ? s.players[ctrl].hand.length >= cost.discard : true) && (cost.tribute ? H.monsters(s, ctrl).length >= cost.tribute : true);
+    if (cost.discard) e.targets = (H, s, ctrl) => [...s.players[ctrl].hand];
+    if (cost.tribute) e.targets = (H, s, ctrl) => H.monsters(s, ctrl).map((c) => c.uid);
+    e.costLabel = cost.discard ? 'Cost: discard a card' : cost.tribute ? 'Cost: Tribute a monster' : null;
+    e.pay = (H, s, ctrl, self, target) => {
+      if (cost.lp) H.damage(s, ctrl, lpCost(s, ctrl));
+      if (cost.discard && target != null) H.discard(s, target);
+      if (cost.tribute && target != null) H.sendToGy(s, target, 'tribute');
+    };
+  }
+  if (spec.counter) {
+    const kinds = spec.counter === 'spelltrap' ? ['spell', 'trap'] : [spec.counter];
+    e.counterOf = kinds;
+  }
   if (spec.target) e.targets = (H, s, ctrl, self) => pool(H, s, ctrl, self, { ...spec.target, isTarget: true }).map((c) => c.uid);
 
   e.canActivate = (H, s, ctrl, self, ev) => {
+    if (spec.counter) {                                                      // answers the activation on top of the chain
+      const top = s.chain[s.chain.length - 1], tc = top && s.cards[top.uid];
+      if (!top || top.ctrl === ctrl || top.negated || !tc || !e.counterOf.includes(H.def(tc).kind)) return false;
+    }
     if (w && w.opp === 'attack' && !attackedByOpponent(s, ctrl, ev)) return false;
     if (w && w.opp === 'summon') {
       const c = ev && ev.kind === 'summoned' && s.cards[ev.uid];
@@ -82,6 +109,14 @@ export function fx(spec) {
 
   e.resolve = (H, s, link) => {
     const ctrl = link.ctrl, self = s.cards[link.uid];
+    if (spec.counter) {
+      const under = s.chain[s.chain.length - 1];
+      if (under && !under.negated) {
+        under.negated = true;
+        const tc = s.cards[under.uid];
+        if (tc && tc.loc === 'sz') H.destroy(s, tc.uid);
+      }
+    }
     if (spec.burn) H.damage(s, 1 - ctrl, spec.burn);
     if (spec.heal) H.heal(s, ctrl, spec.heal);
     if (spec.draw) H.draw(s, ctrl, spec.draw);

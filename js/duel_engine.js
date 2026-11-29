@@ -661,6 +661,8 @@ function canStartEffect(s, p, c, e, ev, minSpeed) {
   } else return false;
   if (e.trigger && !(ev && ev.kind === e.trigger)) return false;
   if (!e.canActivate) return false;
+  if (e.oncePerTurn && c.optTurn && c.optTurn[e === d.effect2 ? 1 : 0] === s.turn) return false;   // "Once per turn"
+  if (e.canPay && !e.canPay(H, s, p, c)) return false;                                            // a cost it cannot pay
   return !!e.canActivate(H, s, p, c, ev);
 }
 
@@ -948,6 +950,8 @@ function activate(s, p, action) {
   c.faceUp = true;
   const trigger = s.chain.length ? null : (s.prio && s.prio.trigger) || null;
   const eff = action.effectIdx === 1 && d.effect2 ? d.effect2 : d.effect;
+  if (eff.oncePerTurn) { c.optTurn = c.optTurn || {}; c.optTurn[action.effectIdx === 1 ? 1 : 0] = s.turn; }
+  if (eff.pay) eff.pay(H, s, p, c, action.target);                                                // costs are paid on activation, not on resolution
   const link = { ctrl: p, uid: c.uid, target: action.target, speed: eff.speed, negated: false, trigger, effectIdx: action.effectIdx || 0 };
   s.chain.push(link);
   emit(s, { t: 'activate', uid: c.uid, p, zone: c.zone, target: action.target, chainLink: s.chain.length });

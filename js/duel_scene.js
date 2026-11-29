@@ -1063,7 +1063,11 @@ export function createDuelScene(env) {
       return [`${src}: choose a target`, "Tap a highlighted monster"];
     }
     if (m && m.kind === "tribute") return [`Choose ${m.need - m.chosen.length} monster${m.need - m.chosen.length === 1 ? "" : "s"} to Tribute`, "Tap your monsters on the field"];
-    if (m && m.kind === "target") return ["Choose a target", "Tap a highlighted card"];
+    if (m && m.kind === "target") {
+      const cd = CARDS[s.cards[m.uid]?.id], ef = m.variants?.[0]?.effectIdx === 1 && cd?.effect2 ? cd.effect2 : cd?.effect;
+      if (ef?.costLabel) return [`${cd.name}: ${ef.costLabel.replace("Cost: ", "")}`, "Tap a highlighted card to pay the cost"];
+      return ["Choose a target", "Tap a highlighted card"];
+    }
     if (m && m.kind === "attack") return ["Choose what to attack", "Tap a highlighted monster"];
     if (s.discarding) return ["Hand limit: discard a card", `You hold ${s.players[0].hand.length}, the limit is 8`];
     if (s.prio) {

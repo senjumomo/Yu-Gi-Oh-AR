@@ -790,6 +790,20 @@ export const STARTER_DECKS = {
 };
 
 // ---- Real-world ids (YGOPRODeck / card password) and print rarity: the page loads the scans from YGOPRODeck at runtime ----
+// ---- Counter Traps (spell speed 3) and monster Ignition effects ----
+trap('magic_jammer', 'Magic Jammer', 'When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it.', fx({ speed: 3, counter: 'spell', cost: { discard: 1 } }));
+trap('seven_tools_of_the_bandit', 'Seven Tools of the Bandit', 'When a Trap Card is activated: Pay 1000 LP; negate the activation, and if you do, destroy it.', fx({ speed: 3, counter: 'trap', cost: { lp: 1000 } }));
+trap('horn_of_heaven', 'Horn of Heaven', 'When a monster(s) would be Summoned: Tribute 1 monster; negate the Summon, and if you do, destroy that monster(s).', fx({ speed: 3, when: { opp: 'summon' }, summoned: 'destroy', cost: { tribute: 1 } }));
+trap('solemn_judgment', 'Solemn Judgment', 'When a monster(s) would be Summoned, OR a Spell/Trap Card is activated: Pay half your LP; negate the Summon or activation, and if you do, destroy that card.', fx({ speed: 3, when: { opp: 'summon' }, summoned: 'destroy', cost: { lp: 'half' } }));
+CARDS.solemn_judgment.effect2 = fx({ speed: 3, counter: 'spelltrap', cost: { lp: 'half' } });
+monster('cannon_soldier', 'Cannon Soldier', 4, 1400, 1300, 'Machine', 'DARK', fx({ burn: 500, cost: { tribute: 1 } }), 'You can Tribute 1 monster; inflict 500 damage to your opponent.');
+{
+  const e = fx({ oncePerTurn: true, cost: { tribute: 1 } });
+  e.pay = (H, s, ctrl, self, target) => { self.lastTribute = Math.floor(H.atk(s.cards[target]) / 2); H.sendToGy(s, target, 'tribute'); };
+  e.resolve = (H, s, link) => { const c = s.cards[link.uid]; H.damage(s, 1 - link.ctrl, c.lastTribute || 0); };
+  monster('catapult_turtle', 'Catapult Turtle', 5, 1000, 2000, 'Aqua', 'WATER', e, "Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.");
+}
+
 const META = {
  "celtic_guardian": {
   "ygo": 91152256,
@@ -1262,6 +1276,11 @@ const META = {
   "rarity": "Common"
  }
 };
+Object.assign(META, {
+  magic_jammer: { ygo: 77414722, rarity: 'Ultra Rare' }, seven_tools_of_the_bandit: { ygo: 3819470, rarity: 'Ultra Rare' },
+  horn_of_heaven: { ygo: 98069388, rarity: 'Ultra Rare' }, solemn_judgment: { ygo: 41420027, rarity: 'Ultra Rare' },
+  cannon_soldier: { ygo: 11384280, rarity: 'Rare' }, catapult_turtle: { ygo: 95727991, rarity: 'Super Rare' },
+});
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
 
 // ---- Cards added at runtime: every plain Normal Monster (data/vanilla.json) plays with no scripting -------------------
