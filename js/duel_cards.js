@@ -874,6 +874,70 @@ monster('electric_lizard', 'Electric Lizard', 3, 850, 800, 'Thunder', 'EARTH', {
 monster('dark_elf', 'Dark Elf', 4, 2000, 800, 'Spellcaster', 'DARK', { attackCost: 1000 }, 'This card requires a cost of 1000 of your own Life Points to attack.');
 monster('the_unhappy_maiden', 'The Unhappy Maiden', 1, 0, 100, 'Spellcaster', 'LIGHT', { endsBattle: true }, 'When this card is sent to the Graveyard as a result of battle, the Battle Phase for that turn ends immediately.');
 
+// ---- Coin tosses, Special Summon conditions, position-change triggers, one-off effects ----
+{
+  const e = fx({ oncePerTurn: true, target: { who: 'opp' } });
+  e.resolve = (H, s, link) => {
+    const t = s.cards[link.target];
+    let heads = 0;
+    for (let i = 0; i < 3; i++) if (H.coin(s, link.ctrl, 'Barrel Dragon')) heads++;
+    if (heads >= 2 && t && t.loc === 'mz') H.destroy(s, t.uid);
+  };
+  monster('barrel_dragon', 'Barrel Dragon', 7, 2600, 2200, 'Machine', 'DARK', e, 'Once per turn: You can target 1 monster your opponent controls; toss a coin 3 times and destroy it if at least 2 of the results are heads.');
+}
+{
+  const e = fx({ oncePerTurn: true });
+  e.resolve = (H, s, link) => {
+    const ctrl = link.ctrl, call = H.rand(s) < 0.5;                       // (your call is made at random: the odds are the same)
+    const heads = H.coin(s, ctrl, call ? 'called heads' : 'called tails');
+    if (heads === call) { for (const c of H.monsters(s, 1 - ctrl)) H.destroy(s, c.uid); return; }
+    const mine = H.monsters(s, ctrl), total = mine.filter((c) => c.faceUp).reduce((n, c) => n + H.atk(c), 0);
+    for (const c of mine) H.destroy(s, c.uid);
+    H.damage(s, ctrl, Math.floor(total / 2));
+  };
+  monster('time_wizard', 'Time Wizard', 2, 500, 400, 'Spellcaster', 'LIGHT', e, 'Once per turn: You can toss a coin and call it. If you call it right, destroy all monsters your opponent controls. If you call it wrong, destroy as many monsters you control as possible, and if you do, take damage equal to half the total ATK those destroyed monsters had while face-up on the field.');
+}
+monster('jirai_gumo', 'Jirai Gumo', 4, 2200, 100, 'Insect', 'EARTH', {
+  onDeclare: (H, s, c) => { const call = H.rand(s) < 0.5; if (H.coin(s, c.ctrl, call ? 'called heads' : 'called tails') !== call) H.damage(s, c.ctrl, Math.floor(s.players[c.ctrl].lp / 2 / 50) * 50); },
+}, 'When this card declares an attack: Toss a coin and call it. If you call it wrong, lose half your Life Points.');
+monster('gate_guardian', 'Gate Guardian', 11, 3750, 3400, 'Warrior', 'DARK', null, 'Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by Tributing 1 "Sanga of the Thunder", "Kazejin", and "Suijin".');
+CARDS.gate_guardian.noNormalSummon = true;
+CARDS.gate_guardian.text = 'Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by Tributing 1 "Sanga of the Thunder", "Kazejin", and "Suijin".';
+CARDS.gate_guardian.specialFromHand = {
+  options: (H, s, p) => {
+    const mine = (id) => H.monsters(s, p).filter((m) => m.id === id).map((m) => m.uid);
+    const out = [];
+    for (const a of mine('sanga_of_the_thunder')) for (const b of mine('kazejin')) for (const c of mine('suijin')) out.push([a, b, c]);
+    return out;
+  },
+  canSpecial: (H, s, p, c) => CARDS.gate_guardian.specialFromHand.options(H, s, p).length > 0,
+};
+monster('crass_clown', 'Crass Clown', 4, 1350, 1400, 'Fiend', 'DARK', fx({ trigger: 'toAtk', target: { who: 'opp' }, do: 'toHand' }), "When this card is changed from Defense Position to Attack Position, return 1 monster on your opponent's side of the field to the owner's hand.");
+monster('dream_clown', 'Dream Clown', 3, 1200, 900, 'Warrior', 'EARTH', fx({ trigger: 'toDef', target: { who: 'opp' }, do: 'destroy' }), 'When this card is changed from Attack Position to face-up Defense Position, select 1 monster your opponent controls and destroy it.');
+monster('tainted_wisdom', 'Tainted Wisdom', 3, 1250, 800, 'Fiend', 'DARK', fx({ trigger: 'toDef', shuffle: true }), 'If this Attack Position card is changed to face-up Defense Position: Shuffle your Deck.');
+{
+  const e = fx({ cost: { tribute: 1 } });
+  e.targets = (H, s, ctrl, self) => H.monsters(s, ctrl).filter((m) => m.uid !== self.uid).map((m) => m.uid);
+  e.canPay = (H, s, ctrl, self) => H.monsters(s, ctrl).some((m) => m.uid !== self.uid);
+  e.resolve = (H, s, link) => { const c = s.cards[link.uid]; if (c.loc === 'mz') { c.atkMod = (c.atkMod || 0) + 700; c.tempAtk = (c.tempAtk || 0) + 700; } };
+  e.endPhase = (H, s, c) => { if (c.tempAtk) { c.atkMod -= c.tempAtk; c.tempAtk = 0; } };
+  monster('the_little_swordsman_of_aile', 'The Little Swordsman of Aile', 3, 800, 1300, 'Warrior', 'WATER', e, "Offer 1 monster on your side of the field as a Tribute to increase this monster's ATK by 700 points until the end of the turn.");
+}
+monster('the_immortal_of_thunder', 'The Immortal of Thunder', 4, 1500, 1300, 'Thunder', 'LIGHT', fx({ trigger: 'flip', heal: 3000 }), 'FLIP: Increase your Life Points by 3000 points. When this card is sent from the field to the Graveyard, you lose 5000 Life Points.');
+CARDS.the_immortal_of_thunder.effect2 = { ...fx({ trigger: 'sentToGy' }), resolve: (H, s, link) => H.damage(s, link.ctrl, 5000) };
+spell('shield_and_sword', 'Shield & Sword', 'normal', 'Switch the original ATK and DEF of all face-up monsters currently on the field, until the end of this turn.', {
+  speed: 1,
+  canActivate: (H, s) => [0, 1].some((p) => H.monsters(s, p).some((m) => m.faceUp)),
+  resolve: (H, s) => { for (const p of [0, 1]) for (const m of H.monsters(s, p)) if (m.faceUp) m.swapped = true; },
+});
+{
+  const e = { speed: 1, fromHand: true,
+    canActivate: (H, s, ctrl, self) => self.loc === 'hand' && s.players[ctrl].deck.some((u) => s.cards[u].id === 'thunder_dragon'),
+    pay: (H, s, ctrl, self) => H.discard(s, self.uid),
+    resolve: (H, s, link) => { let n = 0; for (const u of [...s.players[link.ctrl].deck]) if (n < 2 && s.cards[u].id === 'thunder_dragon') { H.searchToHand(s, u); n++; } } };
+  monster('thunder_dragon', 'Thunder Dragon', 5, 1600, 1500, 'Thunder', 'LIGHT', e, 'You can discard this card; add up to 2 "Thunder Dragon" from your Deck to your hand.');
+}
+
 const META = {
  "celtic_guardian": {
   "ygo": 91152256,
@@ -1359,6 +1423,9 @@ Object.assign(META, {
   kuriboh: { ygo: 40640057, rarity: 'Super Rare' }, kazejin: { ygo: 62340868, rarity: 'Super Rare' }, sanga_of_the_thunder: { ygo: 25955164, rarity: 'Super Rare' }, suijin: { ygo: 98434877, rarity: 'Super Rare' },
   castle_of_dark_illusions: { ygo: 62121, rarity: 'Common' }, pumpking_the_king_of_ghosts: { ygo: 29155212, rarity: 'Common' }, steel_scorpion: { ygo: 13599884, rarity: 'Common' },
   electric_lizard: { ygo: 55875323, rarity: 'Common' }, dark_elf: { ygo: 21417692, rarity: 'Rare' }, the_unhappy_maiden: { ygo: 51275027, rarity: 'Short Print' },
+  barrel_dragon: { ygo: 81480461, rarity: 'Ultra Rare' }, time_wizard: { ygo: 71625222, rarity: 'Ultra Rare' }, jirai_gumo: { ygo: 94773007, rarity: 'Common' }, gate_guardian: { ygo: 25833572, rarity: 'Secret Rare' },
+  crass_clown: { ygo: 93889755, rarity: 'Short Print' }, dream_clown: { ygo: 13215230, rarity: 'Short Print' }, tainted_wisdom: { ygo: 28725004, rarity: 'Common' },
+  the_little_swordsman_of_aile: { ygo: 25109950, rarity: 'Common' }, the_immortal_of_thunder: { ygo: 84926738, rarity: 'Common' }, shield_and_sword: { ygo: 52097679, rarity: 'Rare' }, thunder_dragon: { ygo: 31786629, rarity: 'Short Print' },
   lava_battleguard: { ygo: 20394040, rarity: 'Common' }, swamp_battleguard: { ygo: 40453765, rarity: 'Common' }, muka_muka: { ygo: 46657337, rarity: 'Rare' }, shadow_ghoul: { ygo: 30778711, rarity: 'Rare' },
 });
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

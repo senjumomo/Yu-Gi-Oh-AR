@@ -12,6 +12,8 @@
 //   when       the window a Trap answers: { opp: 'attack' } or { opp: 'summon', minAtk: 1000 }
 //   burn n | heal n | draw n          damage the opponent / gain Life Points / draw cards
 //   oppDraw n | oppDiscardRandom n     the opponent draws / discards at random
+//   shuffle: true                      shuffle your Deck
+//   trigger 'toAtk' | 'toDef'          when this card is changed from Defense to Attack / from Attack to face-up Defense Position
 //   trigger 'battleDamage'             when this monster (or a monster you control, for a Continuous Trap's second effect) inflicts Battle Damage
 //   a selector can say where: 'gy' (a card in a Graveyard; with do: 'toHand' it is added to its owner's hand)
 //   target sel | all sel | lowest sel   which cards it acts on: a chosen one, every one, the lowest-ATK one
@@ -129,6 +131,7 @@ export function fx(spec) {
     if (spec.heal) H.heal(s, ctrl, spec.heal);
     if (spec.draw) H.draw(s, ctrl, spec.draw);
     if (spec.oppDraw) H.draw(s, 1 - ctrl, spec.oppDraw);
+    if (spec.shuffle) H.shuffleDeck(s, ctrl);
     for (let i = 0; i < (spec.oppDiscardRandom || 0); i++) H.discardRandom(s, 1 - ctrl);
     if (spec.equip) H.equip(s, link.uid, link.target, spec.equip.atk, spec.equip.def);
     if (spec.field) for (const c of H.spellTraps(s, ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);

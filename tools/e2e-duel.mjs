@@ -427,6 +427,29 @@ await h.sleep(2500);
 ok(await h.hook(() => __packvr.duel.debug.s.players[1].lp === 8000), "S. and takes no Battle Damage from the attack");
 ok((await h.hook(() => __packvr.duel.drift)) === 0, "S. the scene did not drift from the engine");
 
+// T. Special Summon by Tributing three named monsters (Gate Guardian), and a coin-toss effect (Barrel Dragon)
+await scenario("52");
+const sa = await place(0, "sanga_of_the_thunder", "mz", { faceUp: true, summonTurn: 0 });
+const ka = await place(0, "kazejin", "mz", { faceUp: true, summonTurn: 0 });
+const su = await place(0, "suijin", "mz", { faceUp: true, summonTurn: 0 });
+const gg = await place(0, "gate_guardian", "hand");
+await h.sleep(500);
+await clickCard(gg); await clickBtn("Special Summon");
+ok((await uiState()).mode?.kind === "tribute", "T. Gate Guardian asks which monsters to Tribute");
+for (const u of [sa, ka, su]) { await clickCard(u); await h.sleep(250); }
+await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", gg, "Gate Guardian on the field", 30000);
+ok((await locOf(sa)) === "gy" && (await locOf(su)) === "gy", "T. the three Tributes are paid and Gate Guardian is summoned");
+await scenario("53");
+const bd = await place(0, "barrel_dragon", "mz", { faceUp: true, summonTurn: 0 });
+const vic = await place(1, "summoned_skull", "mz", { faceUp: true });
+await h.sleep(500);
+await clickCard(bd); await clickBtn("Activate");
+if ((await uiState()).mode?.kind === "target") await clickCard(vic);
+for (let i = 0; i < 60 && !(await h.hook((u) => __packvr.duel.debug.s.cards[u].optTurn != null, bd)); i++) await h.sleep(300);
+for (let i = 0; i < 40; i++) { if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue"); await h.sleep(300); }
+ok(await h.hook((u) => __packvr.duel.debug.s.cards[u].optTurn != null, bd), "T. Barrel Dragon's effect was used (coin tosses played out)");
+ok((await h.hook(() => __packvr.duel.drift)) === 0, "T. the scene did not drift from the engine");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

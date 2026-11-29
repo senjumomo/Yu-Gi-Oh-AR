@@ -29,6 +29,18 @@ export function chooseAction(s) {
     const synchros = acts.filter((x) => x.type === 'synchro');
     if (synchros.length) return synchros.sort((a, b) => (def(s.cards[b.uid]).atk || 0) - (def(s.cards[a.uid]).atk || 0))[0];
 
+    // 0a. Special Summons from the hand (Gate Guardian, Blue-Eyes Alternative White Dragon): if there is room, always worth it
+    const specials = acts.filter((x) => x.type === 'specialFromHand');
+    if (specials.length) return specials.sort((x, y) => (def(s.cards[y.uid]).atk || 0) - (def(s.cards[x.uid]).atk || 0) || (x.tributes?.length || 0) - (y.tributes?.length || 0))[0];
+    for (const a of acts.filter((x) => x.type === 'activate' && def(s.cards[x.uid]).kind === 'monster' && x.target == null)) {
+      const id = nameOf(s, a.uid);
+      if (id === 'thunder_dragon') return a;
+      if (id === 'time_wizard') {
+        const theirs = oppMons.reduce((n, c) => n + atk(c), 0), mine = myMons.filter((c) => c.uid !== a.uid).reduce((n, c) => n + atk(c), 0);
+        if (oppMons.length >= 2 && theirs > mine * 1.5 + 500) return a;
+      }
+    }
+    for (const a of acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'barrel_dragon' && x.target != null).sort((x, y) => atk(s.cards[y.target]) - atk(s.cards[x.target]))) return a;
     // 0b. Monster Ignition effects (Cannon Soldier, Catapult Turtle)
     for (const a of acts.filter((x) => x.type === 'activate' && def(s.cards[x.uid]).kind === 'monster' && x.target != null)) {
       const id = nameOf(s, a.uid), best = cheapest(acts, a), fodder = s.cards[best.target];

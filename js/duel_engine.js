@@ -43,8 +43,8 @@ export const def = (c) => {
   if (base.asCard && c.loc) return base.asCard(c, base);
   return base;
 };
-export const atk = (c) => Math.max(0, (CARDS[c.id].atk || 0) + (c.atkMod || 0) + (c.fMod || 0) + (c.aMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
-export const dfn = (c) => Math.max(0, (CARDS[c.id].def || 0) + (c.defMod || 0) + (c.fMod || 0) + (c.sDef || 0));
+export const atk = (c) => Math.max(0, ((c.swapped ? CARDS[c.id].def : CARDS[c.id].atk) || 0) + (c.atkMod || 0) + (c.fMod || 0) + (c.aMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
+export const dfn = (c) => Math.max(0, ((c.swapped ? CARDS[c.id].atk : CARDS[c.id].def) || 0) + (c.defMod || 0) + (c.fMod || 0) + (c.sDef || 0));
 const freeIdx = (arr) => arr.findIndex((u) => u == null);
 const freeCount = (arr) => arr.filter((u) => u == null).length;
 export const monsters = (s, p) => s.players[p].mz.filter((u) => u != null).map((u) => s.cards[u]);
@@ -92,7 +92,7 @@ function detach(s, c) {
   }
   if (c.loc === 'mz') {                                        // a monster leaving: its Equip Cards go too
     for (const p of [0, 1]) for (const u of s.players[p].sz) if (u != null && s.cards[u].equippedTo === c.uid) { s.cards[u].equippedTo = null; sendToGy(s, u, 'equip'); }
-    c.atkMod = 0; c.defMod = 0; c.fMod = 0; c.usedOnce = false; c.optTurn = null; c.castle = 0; c.pk = 0; c.doomTurn = null; c.noAttackTurn = null;
+    c.atkMod = 0; c.defMod = 0; c.fMod = 0; c.usedOnce = false; c.optTurn = null; c.castle = 0; c.pk = 0; c.doomTurn = null; c.noAttackTurn = null; c.tempAtk = 0; c.swapped = false;
   }
   const own = s.players[c.owner];
   const ctl = s.players[c.ctrl];
@@ -128,7 +128,7 @@ function sendToGy(s, uid, reason) {
   c.sentTurn = s.turn;
   emit(s, { t: 'toGy', uid, owner: c.owner, from, ctrl, zone, reason });
   const e = def(c).effect;
-  if (from === 'mz' && e && e.trigger === 'sentToGy') s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner });
+  if (from === 'mz' && [e, def(c).effect2].some((x) => x && x.trigger === 'sentToGy')) s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner });
 }
 export function discard(s, uid) { sendToGy(s, uid, 'discard'); }
 /** A monster goes back to its owner's hand (or Extra Deck for Fusion Monsters). */
@@ -158,11 +158,17 @@ export function banish(s, uid) {
   return true;
 }
 /** Change a face-up monster's battle position (an effect, so it does not use up the player's own position change). */
+/** "When this card is changed from Defense to Attack Position" (toAtk) / "from Attack to Defense Position" (toDef). */
+function queuePosTrigger(s, c, pos) {
+  const kind = pos === 'atk' ? 'toAtk' : 'toDef', d = def(c);
+  if (c.faceUp && [d.effect, d.effect2].some((e) => e && e.trigger === kind)) s.triggers.push({ uid: c.uid, kind, ctrl: c.ctrl });
+}
 export function setPosition(s, uid, pos) {
   const c = s.cards[uid];
   if (!c || c.loc !== 'mz' || !c.faceUp || c.pos === pos) return false;
   c.pos = pos;
   emit(s, { t: 'changePos', uid, p: c.ctrl, pos });
+  queuePosTrigger(s, c, pos);
   return true;
 }
 /** Turn a face-down monster face up without Flip Summoning it (no Flip effect). */
@@ -210,6 +216,13 @@ export function ask(s, { player, kind, options, count = 1, stage, link }) {
   return true;
 }
 /** Move a card from the Deck to its owner's hand (a search). */
+/** Toss one coin (true = heads); emits an event so the scene can show it. Calls ("call it right") are made at random: the odds are the same. */
+export function coin(s, p, label = '') {
+  const heads = rand(s) < 0.5;
+  emit(s, { t: 'coin', p, heads, label });
+  return heads;
+}
+export function shuffleDeck(s, p) { shuffle(s, s.players[p].deck); }
 /** Add a card from a Graveyard to its owner's hand (Magician of Faith, Mask of Darkness...). */
 export function gyToHand(s, uid) {
   const c = s.cards[uid];
@@ -614,7 +627,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, discardRandom, gyToHand, rand, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, discardRandom, gyToHand, rand, coin, shuffleDeck, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -754,9 +767,11 @@ export function legalActions(s) {
   if (mainPhase) {
     for (const uid of me.hand) {
       const c = s.cards[uid], d = def(c);
-      if (d.specialFromHand && freeMZ(s, p) > 0 && d.specialFromHand.canSpecial(H, s, p, c)) {
-        out.push({ type: 'specialFromHand', uid });
+      if (d.specialFromHand && d.specialFromHand.canSpecial(H, s, p, c)) {
+        const opts = d.specialFromHand.options ? d.specialFromHand.options(H, s, p, c) : [null];       // (a list of Tribute choices, if it costs monsters)
+        for (const t of opts) if (freeMZ(s, p) + (t ? t.length : 0) > 0) out.push(t ? { type: 'specialFromHand', uid, tributes: t } : { type: 'specialFromHand', uid });
       }
+      if (d.kind === 'monster' && d.effect?.fromHand && d.effect.speed === 1) out.push(...activationsFor(s, p, c, null, 1));         // (Thunder Dragon: an ignition effect from the hand)
       if (d.kind === 'monster') {
         if (d.sub === 'ritual' || d.noNormalSummon) continue;
         if (me.normalSummoned) continue;
@@ -867,6 +882,7 @@ export function apply(s, action) {
     }
     case 'specialFromHand': {
       const c = s.cards[action.uid], d = def(c);
+      for (const u of action.tributes || []) sendToGy(s, u, 'tribute');
       if (d && d.specialFromHand && d.specialFromHand.resolve) {
         d.specialFromHand.resolve(H, s, p, c);
       }
@@ -902,6 +918,7 @@ export function apply(s, action) {
       c.pos = c.pos === 'atk' ? 'def' : 'atk';
       c.posChanged = true;
       emit(s, { t: 'changePos', uid: c.uid, p, pos: c.pos });
+      queuePosTrigger(s, c, c.pos);
       break;
     }
     case 'synchro': {
@@ -948,7 +965,7 @@ function endTurn(s) {
   s.phase = 'end';
   emit(s, { t: 'phase', phase: 'end', p });
   giveBack(s);                                                   // monsters taken "until the End Phase" go home
-  for (const q of [0, 1]) for (const c of monsters(s, q)) if (c.doomTurn === s.turn) H.destroy(s, c.uid);
+  for (const q of [0, 1]) for (const c of monsters(s, q)) { c.swapped = false; if (c.doomTurn === s.turn) H.destroy(s, c.uid); }
   for (const q of [0, 1]) {
     for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
     for (const c of monsters(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
@@ -1017,6 +1034,7 @@ function declareAttack(s, p, atkUid, tgtUid) {
   } else if (a.attacksDone >= maxAttacks) {
     a.attacked = true;
   }
+  if (d.effect?.onDeclare) d.effect.onDeclare(H, s, a);                                   // Jirai Gumo
   if (d.effect?.attackCost) damage(s, p, d.effect.attackCost);                         // Dark Elf: 1000 LP to attack
   const tgtCard = tgtUid != null && s.cards[tgtUid];
   if (tgtCard && def(tgtCard).effect?.onAttacked) def(tgtCard).effect.onAttacked(H, s, tgtCard, a);   // Steel Scorpion, Electric Lizard

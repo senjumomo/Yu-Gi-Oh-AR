@@ -860,6 +860,12 @@ export function createDuelScene(env) {
         const a = dcs.get(ev.uid); a.offT.set(0, 0, 0); a.aim = false; a.glowT = 0; sfx("shimmer", 0.4, 0.7);
         say("The attack was negated"); await sleep(0.4); break;
       }
+      case "coin": {
+        sfx("shimmer", 0.35, ev.heads ? 1.5 : 1.0);
+        say(`Coin toss${ev.label ? " (" + ev.label + ")" : ""}: ${ev.heads ? "heads" : "tails"}`, ev.p);
+        showBanner(ev.heads ? "HEADS" : "TAILS", ev.heads ? UI.THEME.gold : UI.THEME.blue, 0.7);
+        await sleep(0.7); break;
+      }
       case "toGy": {
         const dc = dcs.get(ev.uid);
         if (ev.reason === "equip") flash(cardPos(dc), 0xffd970, 0.14, 0.4);
@@ -982,7 +988,7 @@ export function createDuelScene(env) {
   function itemsFor() {
     const items = [];
     const m = ui.mode, L = ui.legal;
-    const cancel = { text: "Cancel", tone: "glass", icon: "back", where: "card", run: () => { ui.mode = null; ui.sel = null; ui.popup = null; closeViewer(); refreshUI(); } };
+    const cancel = { text: "Cancel", tone: "glass", icon: "back", where: "bar", run: () => { ui.mode = null; ui.sel = null; ui.popup = null; closeViewer(); refreshUI(); } };
     const closeIt = { text: "Close", tone: "glass", icon: "back", where: "popup", run: () => closePopup() };
     if (m && m.kind === "choice") return [];                                  // (the prompt strip says what to tap)
     if (ui.moveMat) {
