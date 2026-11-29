@@ -103,6 +103,7 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
   something to attack, a card to discard). Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
 - **Hands:** pinch from a distance (point and pinch), pinch right on a card or button, or just **tap with a fingertip**: point with your
   index finger and push it through the button or card (a quick push; resting hands do nothing). **Finger tap: On/Off** (left of the mat) turns it off.
+- **Look:** the mat is felt with a gold border, a rune circle and framed zones with icons (swords, stars, deck, graveyard); a gold rim and a soft shadow lift it off the table, a slow rune ring and drifting embers surround it, and the free zones a chosen card can go to glow. The life-point plates are segmented bars (red when low) and the turn strip shows Draw / Main / Battle / Main 2 / End.
 - **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and
   **Face me** fine-tune it. The mat starts about 50 cm in front of you, 50 cm below your eyes.
 - **Effects you'll meet:** Flip effects (Man-Eater Bug destroys a monster, Hane-Hane bounces one), "sent to the Graveyard"

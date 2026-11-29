@@ -232,7 +232,12 @@ export function drawPill(ctx, w, h, st) {
     const s = ctx.createLinearGradient(0, 0, 0, h * 0.5);
     s.addColorStop(0, "rgba(255,255,255,0.35)"); s.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = s; rr(ctx, 3, 3, w - 6, (h - 6) / 2, r); ctx.fill();
-  } else glass(ctx, 0, 0, w, h, { r, alpha: 0.88, edge: 1.3 });
+  } else {
+    glass(ctx, 0, 0, w, h, { r, alpha: 0.88, edge: 1.3 });
+    const ac = ctx.createLinearGradient(w * 0.2, 0, w * 0.8, 0);                       // a thin gold-to-pink line under the label
+    ac.addColorStop(0, "rgba(255,205,80,0)"); ac.addColorStop(0.5, "rgba(255,170,160,0.6)"); ac.addColorStop(1, "rgba(255,120,220,0)");
+    ctx.fillStyle = ac; ctx.fillRect(w * 0.2, h - 5.2, w * 0.6, 1.2);
+  }
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const color = tone === "primary" ? THEME.ink : THEME.text;
   const size = h * 0.4, iconSize = h * 0.5;
@@ -267,6 +272,8 @@ export function drawChip(ctx, w, h, st) {
 export function drawHint(ctx, w, h, st) {
   if (!st.main) return;
   glass(ctx, 0, 0, w, h, { r: h / 2 - 3, alpha: 0.74 });
+  ctx.fillStyle = "rgba(255,205,80,0.8)";                                                // a gold diamond at each end
+  for (const dx of [h * 0.5, w - h * 0.5]) { ctx.save(); ctx.translate(dx, h / 2); ctx.rotate(Math.PI / 4); ctx.fillRect(-2.6, -2.6, 5.2, 5.2); ctx.restore(); }
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   fit(ctx, st.main, w - 30, st.sub ? 15 : 17, 8);
   ctx.fillStyle = THEME.text;

@@ -28,31 +28,50 @@ const HAND_TILT = 1.0;                       // how far the cards in your hand l
 // ---- panel painters --------------------------------------------------------------------------------------------------
 function drawLP(ctx, w, h, st) {
   if (st.lp == null) return;
-  UI.glass(ctx, 0, 0, w, h, { r: 9, alpha: 0.82, tint: st.active ? st.color : null });
+  const low = st.lp / st.max < 0.25, col = low ? UI.THEME.red : st.color;
+  ctx.save();
+  if (st.active) { ctx.shadowColor = st.color; ctx.shadowBlur = 10; }                     // the player whose turn it is glows
+  UI.glass(ctx, 0, 0, w, h, { r: 9, alpha: 0.86, tint: st.active ? st.color : null, edge: st.active ? 1.4 : 1 });
+  ctx.restore();
+  const bar = ctx.createLinearGradient(0, 0, 0, h); bar.addColorStop(0, col); bar.addColorStop(1, "rgba(255,255,255,0.15)");
+  ctx.fillStyle = bar; ctx.beginPath(); ctx.roundRect(7, 12, 4, h - 24, 2); ctx.fill();   // the accent bar down the left
   ctx.textBaseline = "middle"; ctx.textAlign = "left";
-  ctx.fillStyle = st.color; ctx.font = `800 12px ${UI.FONT}`; ctx.letterSpacing = "1.5px";
-  ctx.fillText(st.name.toUpperCase(), 14, 15); ctx.letterSpacing = "0px";
-  ctx.textAlign = "right"; ctx.fillStyle = UI.THEME.text; ctx.font = `800 30px ${UI.FONT}`;
-  ctx.fillText(String(Math.round(st.lp)), w - 14, 40);
-  ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.beginPath(); ctx.roundRect(14, h - 14, w - 28, 5, 2.5); ctx.fill();
-  ctx.fillStyle = st.color; ctx.beginPath(); ctx.roundRect(14, h - 14, Math.max(5, (w - 28) * clamp01(st.lp / st.max)), 5, 2.5); ctx.fill();
+  ctx.fillStyle = st.color; ctx.font = `800 11px ${UI.FONT}`; ctx.letterSpacing = "2px";
+  ctx.fillText(st.name.toUpperCase(), 19, 15); ctx.letterSpacing = "0px";
+  ctx.fillStyle = UI.THEME.dim; ctx.font = `700 9px ${UI.FONT}`; ctx.textAlign = "right"; ctx.fillText("LP", w - 12, 14);
+  ctx.textAlign = "right"; ctx.font = `800 31px ${UI.FONT}`;
+  ctx.shadowColor = col; ctx.shadowBlur = low ? 10 : 6; ctx.fillStyle = low ? UI.THEME.red : UI.THEME.text;
+  ctx.fillText(String(Math.round(st.lp)), w - 12, 38); ctx.shadowBlur = 0;
+  const N = 20, bx = 19, bw = w - 31, seg = bw / N, fill = clamp01(st.lp / st.max) * N;      // a segmented bar
+  for (let i = 0; i < N; i++) {
+    const on = i + 1 <= Math.ceil(fill - 0.001), part = on && i + 1 > fill ? fill - i : 1;
+    ctx.fillStyle = on ? col : "rgba(255,255,255,0.12)";
+    ctx.beginPath(); ctx.roundRect(bx + i * seg + 0.8, h - 15, Math.max(1, (seg - 1.6) * (on ? part : 1)), 5, 1.5); ctx.fill();
+  }
 }
 function drawStatus(ctx, w, h, st) {
   if (!st.phase) return;
-  UI.glass(ctx, 0, 0, w, h, { r: h / 2 - 3, alpha: 0.78 });
+  const accent = st.mine ? UI.THEME.gold : UI.THEME.pink;
+  UI.glass(ctx, 0, 0, w, h, { r: h / 2 - 3, alpha: 0.82, tint: accent });
   ctx.textBaseline = "middle"; ctx.textAlign = "left";
-  ctx.font = `800 14px ${UI.FONT}`; ctx.fillStyle = st.mine ? UI.THEME.gold : UI.THEME.pink;
-  ctx.fillText(st.mine ? "YOUR TURN" : "OPPONENT'S TURN", 20, h / 2 - 1);
-  ctx.textAlign = "right"; ctx.fillStyle = UI.THEME.dim; ctx.font = `700 12px ${UI.FONT}`;
-  ctx.fillText(`Turn ${st.turn}`, w - 20, h / 2 - 9);
-  const chips = ["main1", "battle", "main2", "end"], cw = 46, gap = 4;
-  let x = w - 20 - chips.length * (cw + gap) + gap;
-  for (const c of chips) {
-    const on = c === st.phase || (c === "main1" && (st.phase === "draw" || st.phase === "standby"));
-    ctx.fillStyle = on ? (st.mine ? UI.THEME.gold : UI.THEME.pink) : "rgba(255,255,255,0.1)";
-    ctx.beginPath(); ctx.roundRect(x, h - 17, cw, 9, 4.5); ctx.fill();
+  ctx.font = `800 14px ${UI.FONT}`; ctx.fillStyle = accent; ctx.letterSpacing = "1.5px";
+  ctx.fillText(st.mine ? "YOUR TURN" : "OPPONENT'S TURN", 22, h / 2 - 7); ctx.letterSpacing = "0px";
+  ctx.fillStyle = UI.THEME.dim; ctx.font = `700 10px ${UI.FONT}`; ctx.fillText(`Turn ${st.turn}`, 22, h / 2 + 9);
+  const steps = [["DRAW", ["draw", "standby"]], ["MAIN", ["main1"]], ["BATTLE", ["battle"]], ["MAIN 2", ["main2"]], ["END", ["end"]]];
+  const cw = 50, gap = 5;
+  let x = w - 18 - steps.length * (cw + gap) + gap;
+  ctx.textAlign = "center"; ctx.font = `800 9px ${UI.FONT}`;
+  const cur = steps.findIndex(([, ph]) => ph.includes(st.phase));
+  steps.forEach(([label], i) => {
+    const on = i === cur, done = i < cur;
+    if (on) { ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 8; }
+    ctx.fillStyle = on ? accent : done ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.09)";
+    ctx.beginPath(); ctx.roundRect(x, h / 2 - 11, cw, 22, 11); ctx.fill();
+    if (on) ctx.restore();
+    ctx.fillStyle = on ? UI.THEME.ink : done ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.45)";
+    ctx.fillText(label, x + cw / 2, h / 2 + 0.5);
     x += cw + gap;
-  }
+  });
 }
 function drawInspect(ctx, w, h, st) {
   if (!st.name) return;
@@ -114,6 +133,52 @@ export function createDuelScene(env) {
   matHit.rotation.x = -Math.PI / 2; matHit.position.y = 0.004; matHit.visible = false;
   matHit.userData = { kind: "duelMat", owner: { mat: true, hoverAt: -9 } };
   root.add(matHit);
+
+  // --- around the mat: a gold rim with thickness, a soft shadow on the table, a slow rune ring, drifting embers, zone glows ---------
+  const ambient = new THREE.Group(); root.add(ambient);
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(MAT.w + 0.012, 0.007, MAT.d + 0.012),
+    [0x6a4a14, 0x6a4a14, 0xa57a26, 0x241a0a, 0x86601b, 0x86601b].map((c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false })));
+  rim.position.y = -0.0039; ambient.add(rim);
+  const radial = (stops, size = 256) => {
+    const cv = document.createElement("canvas"); cv.width = cv.height = size; const c = cv.getContext("2d");
+    const g = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    for (const [o, col] of stops) g.addColorStop(o, col);
+    c.fillStyle = g; c.fillRect(0, 0, size, size);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(MAT.w + 0.22, MAT.d + 0.22),
+    new THREE.MeshBasicMaterial({ map: radial([[0, "rgba(0,0,0,0.75)"], [0.55, "rgba(0,0,0,0.4)"], [1, "rgba(0,0,0,0)"]]), transparent: true, depthWrite: false, toneMapped: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = -0.0078; shadow.renderOrder = -30; ambient.add(shadow);
+  const ringTex = (() => {
+    const S = 1024, cv = document.createElement("canvas"); cv.width = cv.height = S; const c = cv.getContext("2d");
+    c.translate(S / 2, S / 2); c.strokeStyle = "rgba(255,205,120,0.9)"; c.fillStyle = "rgba(255,205,120,0.9)";
+    for (const [r, w] of [[490, 5], [470, 2], [400, 3]]) { c.lineWidth = w; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke(); }
+    for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2, l = i % 8 === 0 ? 30 : 12; c.lineWidth = 3; c.beginPath(); c.moveTo(Math.cos(a) * 470, Math.sin(a) * 470); c.lineTo(Math.cos(a) * (470 - l), Math.sin(a) * (470 - l)); c.stroke(); }
+    c.strokeStyle = "rgba(255,130,230,0.75)"; c.lineWidth = 3;
+    for (let t = 0; t < 2; t++) { c.beginPath(); for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + t * Math.PI / 3; c.lineTo(Math.cos(a) * 400, Math.sin(a) * 400); } c.closePath(); c.stroke(); }
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; c.beginPath(); c.arc(Math.cos(a) * 435, Math.sin(a) * 435, 9, 0, Math.PI * 2); c.fill(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  })();
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = -0.0075; ring.renderOrder = -29; ambient.add(ring);
+  const EMBERS = 70, emberPos = new Float32Array(EMBERS * 3), emberCol = new Float32Array(EMBERS * 3), emberV = [];
+  const spawnEmber = (i, fresh) => {
+    emberPos[i * 3] = (Math.random() - 0.5) * (MAT.w + 0.2); emberPos[i * 3 + 1] = fresh ? Math.random() * 0.14 : 0.002; emberPos[i * 3 + 2] = (Math.random() - 0.5) * (MAT.d + 0.2);
+    const gold = Math.random() < 0.65; emberCol.set(gold ? [1, 0.8, 0.35] : [1, 0.5, 0.9], i * 3);
+    emberV[i] = { vy: 0.012 + Math.random() * 0.03, ph: Math.random() * 6.28, sw: 0.004 + Math.random() * 0.01 };
+  };
+  for (let i = 0; i < EMBERS; i++) spawnEmber(i, true);
+  const emberGeo = new THREE.BufferGeometry();
+  emberGeo.setAttribute("position", new THREE.BufferAttribute(emberPos, 3)); emberGeo.setAttribute("color", new THREE.BufferAttribute(emberCol, 3));
+  const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({ size: 0.007, map: UI.glowTexture(), vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+  embers.frustumCulled = false; embers.renderOrder = 5; ambient.add(embers);
+  const zoneGlow = [];                                // soft light on the free zones a card could go to
+  for (const kind of ["mz", "sz"]) for (let i = 0; i < 5; i++) {
+    const g = makeSoftGlow(CARD.w * 1.35, CARD.h * 1.3, kind === "mz" ? 0xffd970 : 0x7dffc4);
+    const { x: gx, z: gz } = zoneXZ(0, kind, i);
+    g.rotation.x = -Math.PI / 2; g.position.set(gx, 0.0035, gz); g.visible = true; g.material.opacity = 0; g.renderOrder = -4;
+    ambient.add(g); zoneGlow.push({ g, kind, i, v: 0 });
+  }
 
   // --- textures: a made-up face at once, the real scan when it arrives --------------------------------------------------
   const mask = roundedMask();
@@ -312,7 +377,7 @@ export function createDuelScene(env) {
   lpMine.position.set(-0.278, 0.012, 0.105); lpMine.rotation.x = -1.25;            // (clear of the first monster zone)
   lpOpp.position.set(0.278, 0.012, -0.105); lpOpp.rotation.x = -1.25;
   const lp = [{ mesh: lpMine, shown: 8000, target: 8000, max: 8000, name: "You", color: UI.THEME.gold }, { mesh: lpOpp, shown: 8000, target: 8000, max: 8000, name: "Opponent", color: UI.THEME.pink }];
-  const status = UI.makePanel(0.3, 0.05, drawStatus, { order: 53 });
+  const status = UI.makePanel(0.4, 0.05, drawStatus, { order: 53 });
   status.position.set(0, 0.02, -0.305); status.rotation.x = -1.1;
   const prompt = UI.makePanel(0.5, 0.056, UI.drawHint, { order: 53 });
   prompt.position.set(0, 0.03, 0.5); prompt.rotation.x = -1.15;
@@ -1231,10 +1296,35 @@ export function createDuelScene(env) {
     for (const vc of viewerCards) if (time - vc.owner.hoverAt < 0.12 && vc.owner.hoverAt > best) { best = vc.owner.hoverAt; hov = vc.owner.uid; }
     if (hov != null && hov === dwell.uid) { dwell.t += dt; if (dwell.t > 0.4 && inspUid !== hov) inspectCard(hov); } else { dwell.uid = hov; dwell.t = 0; }
     updateFx(dt);
+    updateAmbient(dt, time);
   };
+  function updateAmbient(dt, time) {
+    ring.rotation.z += dt * 0.05;
+    ring.material.opacity = (env.isXR() ? 0.22 : 0.4) * (0.8 + 0.2 * Math.sin(time * 0.8));
+    for (let i = 0; i < EMBERS; i++) {
+      const v = emberV[i];
+      emberPos[i * 3 + 1] += v.vy * dt; emberPos[i * 3] += Math.sin(time * 0.7 + v.ph) * v.sw * dt;
+      if (emberPos[i * 3 + 1] > 0.15) spawnEmber(i, false);
+    }
+    emberGeo.attributes.position.needsUpdate = true;
+    // zones lit while a card is chosen: the ones it could be put in
+    const want = { mz: false, sz: false };
+    const uid = ui.sel ?? ui.popup;
+    if (awaiting && uid != null && !ui.mode && s) {
+      const acts = ui.legal.filter((a) => a.uid === uid);
+      want.mz = acts.some((a) => a.type === "summon" || a.type === "set");
+      want.sz = acts.some((a) => a.type === "setST" || (a.type === "activate" && s.cards[uid].loc === "hand"));
+    }
+    for (const z of zoneGlow) {
+      const free = s && s.players[0][z.kind][z.i] == null;
+      const target = want[z.kind] && free ? 0.62 + 0.2 * Math.sin(time * 5) : 0;
+      z.v = smooth(z.v, target, dt, 10);
+      z.g.material.opacity = Math.min(1, Math.max(0, z.v));
+    }
+  }
   const dwell = { uid: null, t: 0 };
 
-  self.dispose = () => { self.stop(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); };
+  self.dispose = () => { self.stop(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); ringTex.dispose(); };
 
   // for tests
   self.debug = {
