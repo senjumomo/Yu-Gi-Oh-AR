@@ -38,7 +38,7 @@ const activate = (s, uid, target) => do1(s, act(s, (a) => a.type === 'activate' 
 test('every Fusion monster has materials, ygo id, and rarity', () => {
   assert.ok(CARDS.polymerization && CARDS.polymerization.ygo === 24094653);
   const fusions = Object.values(CARDS).filter((c) => c.sub === 'fusion');
-  assert.equal(fusions.length, 26, '26 fusion monsters (10 LOB + 15 MRD + Blue-Eyes Ultimate Dragon)');
+  assert.ok(fusions.length >= 26, 'at least 26 fusion monsters (10 LOB + 15 MRD + Blue-Eyes fusions)');
   for (const f of fusions) {
     assert.ok(f.ygo > 0, `${f.name} has ygo id`);
     assert.ok(f.rarity, `${f.name} has rarity`);

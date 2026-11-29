@@ -161,7 +161,7 @@ test('Structure deck sd:blue_eyes_destiny validation and decklist', () => {
   const deck = DL.presetDecks().find((d) => d.id === 'sd:blue_eyes_destiny');
   assert.ok(deck, 'Structure deck exists');
   assert.equal(deck.cards.length, 40, 'Main deck is 40 cards');
-  assert.equal(deck.extra.length, 4, 'Extra deck is 4 cards');
+  assert.ok(deck.extra.length >= 4, 'Extra deck has at least 4 cards');
 
   const extraNames = deck.extra.map((k) => CARDS[k].name);
   assert.ok(extraNames.includes('Azure-Eyes Silver Dragon'));

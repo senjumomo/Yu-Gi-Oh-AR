@@ -202,3 +202,28 @@ face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / 
 - **Tests**:
   - `tests/synchro.test.mjs` (8 test cases, all 110 tests passing across entire repo).
 
+### Task 6: Structure Deck: Blue-Eyes White Destiny (SDWD) - Batch 1 (branch `gemini/features`)
+- **Rules Engine (`js/duel_engine.js`)**:
+  - Dynamic card properties via `base.asCard(c, base)` (e.g. *Dragon Spirit of White* treated as Normal Monster in hand/GY, *Blue-Eyes Alternative White Dragon* becoming *Blue-Eyes White Dragon* while on field or in GY).
+  - Backtracking/permutation Fusion material matching (`matchMaterials` with bitmask solver) supporting exact name and generic predicate mixing.
+  - Contact Fusion (`contactFusion` action) sending materials from field to GY without Polymerization.
+  - Special Summon from hand via reveal condition (`specialFromHand` action).
+  - End Phase Graveyard triggers (`endPhaseGy` processed in `endTurn` for cards sent to GY this turn).
+  - Graveyard Ignition activations (`activateGy` action).
+  - Multi-attack (`attacks: 2`) and all-monsters attack (`attackAll: true`) mechanics.
+  - Battle indestructible flags and post-battle effects (`afterBattleBanish` for Twin Burst, `destroyBattledOpponent` for Ultimate Creature).
+  - Complete card effect immunity (`c.unaffected === s.turn`) and battle immunity (`c.battleIndestructible === s.turn`).
+  - Speed-2 Trap activations without triggers in Main Phase.
+  - Support for multiple effects per card via `effect2` with backward-compatible action serialization.
+- **Cards & META (`js/duel_cards.js`)**:
+  - Scripted 11 authentic cards from the official SDWD Neuron decklist:
+    - Fusions: *Blue-Eyes Twin Burst Dragon* (`2129638`), *Neo Blue-Eyes Ultimate Dragon* (`56532353`), *Blue-Eyes Tyrant Dragon* (`11443677`).
+    - Spells: *Burst Stream of Destruction* (`17655904`), *The Melody of Awakening Dragon* (`48800175`), *Trade-In* (`38120068`).
+    - Traps: *The Ultimate Creature of Destruction* (`56920308`), *Destined Rivals* (`22634473`).
+    - Monsters/Tuners: *Blue-Eyes Alternative White Dragon* (`38517737`), *The White Stone of Ancients* (`71039903`), *Dragon Spirit of White* (`45467446`).
+- **Deck Management (`js/decklib.js`)**:
+  - Updated `sd:blue_eyes_destiny` preset deck with newly scripted cards (40 Main Deck + 7 Extra Deck).
+- **Tests**:
+  - `tests/sdwd.test.mjs` (11 comprehensive unit tests covering all 11 cards and new mechanics; all 121 tests passing across repo).
+
+

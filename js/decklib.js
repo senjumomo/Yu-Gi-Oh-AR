@@ -201,14 +201,15 @@ function mrdDecks() {
 // ---- Structure Decks -----------------------------------------------------------------------------------------
 const STRUCTURE_DECKS = [
   { id: 'sd:blue_eyes_destiny', name: 'Blue-Eyes White Destiny', tag: 'Structure Deck: search, Synchro Summon, ritual summon Chaos dragons, and fuse the ultimate dragon with overwhelming power.', hero: 'Blue-Eyes White Dragon', cards: {
-    'Blue-Eyes White Dragon': 3, 'Blue-Eyes Chaos MAX Dragon': 1, 'Blue-Eyes Chaos Dragon': 1,
-    'The White Stone of Legend': 2, 'Sage with Eyes of Blue': 2,
-    'Summoned Skull': 2, 'Curse of Dragon': 1,
-    'Witch of the Black Forest': 3, 'Sangan': 3, 'Prevent Rat': 2, 'Man-Eater Bug': 2,
-    'Chaos Form': 2, 'Polymerization': 3, 'Dragon Treasure': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Graceful Charity': 1,
-    'Raigeki': 1, 'Dark Hole': 1, 'Change of Heart': 1,
-    'Mirror Force': 1, 'Trap Hole': 2, 'Magic Cylinder': 1, 'Bottomless Trap Hole': 1 }, extra: {
-    'Azure-Eyes Silver Dragon': 1, 'Blue-Eyes Spirit Dragon': 1, 'Blue-Eyes Ultimate Dragon': 2 } },
+    'Blue-Eyes White Dragon': 3, 'Blue-Eyes Alternative White Dragon': 2, 'Dragon Spirit of White': 1,
+    'Blue-Eyes Chaos MAX Dragon': 1, 'Blue-Eyes Chaos Dragon': 1,
+    'Sage with Eyes of Blue': 3, 'The White Stone of Ancients': 3, 'The White Stone of Legend': 2,
+    'Witch of the Black Forest': 2, 'Sangan': 2, 'Man-Eater Bug': 2,
+    'The Melody of Awakening Dragon': 2, 'Trade-In': 2, 'Burst Stream of Destruction': 1,
+    'Chaos Form': 2, 'Polymerization': 2, 'Monster Reborn': 1, 'Pot of Greed': 1, 'Dark Hole': 1,
+    'The Ultimate Creature of Destruction': 2, 'Destined Rivals': 1, 'Mirror Force': 1, 'Bottomless Trap Hole': 1, 'Trap Hole': 1 }, extra: {
+    'Blue-Eyes Twin Burst Dragon': 1, 'Blue-Eyes Tyrant Dragon': 1, 'Neo Blue-Eyes Ultimate Dragon': 1, 'Blue-Eyes Ultimate Dragon': 1,
+    'Azure-Eyes Silver Dragon': 1, 'Blue-Eyes Spirit Dragon': 2 } },
 ];
 /** The Structure Decks (by card name), skipping a card the duel does not have. */
 function structureDecks() {

@@ -36,7 +36,13 @@ function shuffle(s, arr) {
   }
 }
 const other = (p) => 1 - p;
-export const def = (c) => CARDS[c.id];
+export const def = (c) => {
+  if (!c) return undefined;
+  const base = CARDS[c.id];
+  if (!base) return undefined;
+  if (base.asCard && c.loc) return base.asCard(c, base);
+  return base;
+};
 export const atk = (c) => Math.max(0, (CARDS[c.id].atk || 0) + (c.atkMod || 0) + (c.fMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
 export const dfn = (c) => Math.max(0, (CARDS[c.id].def || 0) + (c.defMod || 0) + (c.fMod || 0));
 const freeIdx = (arr) => arr.findIndex((u) => u == null);
@@ -100,6 +106,7 @@ function sendToGy(s, uid, reason) {
   attach(s, c, 'gy');
   c.faceUp = true;
   c.pos = 'atk';
+  c.sentTurn = s.turn;
   emit(s, { t: 'toGy', uid, owner: c.owner, from, ctrl, zone, reason });
   const e = def(c).effect;
   if (from === 'mz' && e && e.trigger === 'sentToGy') s.triggers.push({ uid, kind: 'sentToGy', ctrl: c.owner });
@@ -202,7 +209,7 @@ export function destroy(s, uid) {
   const c = s.cards[uid];
   if (!c) return;
   const d = def(c);
-  if (c.faceUp && (d.effect?.indestructible || hasDragonProtection(s, c))) return;
+  if (c.faceUp && (d.effect?.indestructible || c.unaffected === s.turn || hasDragonProtection(s, c))) return;
   if (c.loc === 'mz' || c.loc === 'sz') sendToGy(s, uid, 'destroy');
 }
 export function draw(s, p, n = 1) {
@@ -242,6 +249,7 @@ export function specialSummon(s, uid, p, pos = 'atk') {
 }
 export function matMatches(cardDef, matName) {
   if (!cardDef || !matName) return false;
+  if (typeof matName === 'function') return !!matName(cardDef);
   return cardDef.name.toLowerCase() === String(matName).toLowerCase() || cardDef.id === matName || (cardDef.ygo && cardDef.ygo === matName);
 }
 
@@ -253,13 +261,18 @@ export function availableMaterials(s, p) {
 
 export function matchMaterials(defs, mats) {
   if (!defs || !mats || defs.length !== mats.length) return false;
-  const remaining = [...mats];
-  for (const d of defs) {
-    const idx = remaining.findIndex((m) => matMatches(d, m));
-    if (idx < 0) return false;
-    remaining.splice(idx, 1);
+  const n = mats.length;
+  function canMatch(defIdx, usedMask) {
+    if (defIdx === n) return true;
+    const d = defs[defIdx];
+    for (let j = 0; j < n; j++) {
+      if (!(usedMask & (1 << j)) && matMatches(d, mats[j])) {
+        if (canMatch(defIdx + 1, usedMask | (1 << j))) return true;
+      }
+    }
+    return false;
   }
-  return true;
+  return canMatch(0, 0);
 }
 
 export function findMaterialCombo(cards, mats, poolUids, hasFreeMZ) {
@@ -567,7 +580,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, fusionSummon, canFusionSummon, availableMaterials, findMaterialCombo, getValidFirstMaterials, getValidSecondMaterials, getValidThirdMaterials, getValidNextMaterials, matMatches, ritualSummon, availableRitualTributes, findRitualTributeCombo, getValidNextRitualTributes, isTuner, findSynchroCombos, synchroSummon, hasDragonProtection, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal, sendToGy, detach, attach };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, extraDecks = [[], []], seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -604,7 +617,7 @@ function startTurn(s) {
   s.turnPlayer = other(s.turnPlayer);
   const p = s.turnPlayer;
   s.players[p].normalSummoned = false;
-  for (const c of monsters(s, p)) { c.attacked = false; c.posChanged = false; }
+  for (const c of monsters(s, p)) { c.attacked = false; c.attacksDone = 0; c.attackedTargets = []; c.posChanged = false; }
   emit(s, { t: 'turn', turn: s.turn, p });
   s.phase = 'draw';
   emit(s, { t: 'phase', phase: 'draw', p });
@@ -627,13 +640,19 @@ function tributeSets(s, p, n) {
   return out;
 }
 
-// Can this card be activated by `p` right now, given the chain state and the trigger event?
-function canStart(s, p, c, ev, minSpeed) {
+function getCardEffects(d) {
+  if (!d) return [];
+  const list = [];
+  if (d.effect) list.push({ eff: d.effect, idx: 0 });
+  if (d.effect2) list.push({ eff: d.effect2, idx: 1 });
+  return list;
+}
+
+function canStartEffect(s, p, c, e, ev, minSpeed) {
   const d = def(c);
-  const e = d.effect;
   if (!e || e.speed < minSpeed) return false;
   if (d.kind === 'monster') {
-    if (c.loc !== 'mz' || !c.faceUp) return false;
+    if (c.loc !== 'mz' || !c.faceUp || c.negatedUntil >= s.turn) return false;
   } else if (c.loc === 'hand') {
     if (d.kind !== 'spell' || p !== s.turnPlayer || freeIdx(s.players[p].sz) < 0) return false;
   } else if (c.loc === 'sz') {
@@ -644,17 +663,37 @@ function canStart(s, p, c, ev, minSpeed) {
   if (!e.canActivate) return false;
   return !!e.canActivate(H, s, p, c, ev);
 }
+
+function canStart(s, p, c, ev, minSpeed) {
+  const d = def(c);
+  return getCardEffects(d).some(({ eff }) => canStartEffect(s, p, c, eff, ev, minSpeed));
+}
 function activationsFor(s, p, c, ev, minSpeed) {
-  if (!canStart(s, p, c, ev, minSpeed)) return [];
-  const e = def(c).effect;
-  if (e.targets) {
-    const valid = e.targets(H, s, p, c).filter((t) => {
-      const tc = s.cards[t];
-      return !(tc && tc.ctrl !== p && tc.faceUp && (def(tc).effect?.targetImmune || hasDragonProtection(s, tc)));
-    });
-    return valid.map((t) => ({ type: 'activate', uid: c.uid, target: t }));
+  const d = def(c);
+  const out = [];
+  const effects = getCardEffects(d);
+  for (const { eff, idx } of effects) {
+    if (!canStartEffect(s, p, c, eff, ev, minSpeed)) continue;
+    if (eff.targets) {
+      const valid = eff.targets(H, s, p, c).filter((t) => {
+        const tc = s.cards[t];
+        if (!tc) return false;
+        if (tc.ctrl !== p && tc.faceUp) {
+          if (def(tc).effect?.targetImmune || tc.unaffected === s.turn || hasDragonProtection(s, tc)) return false;
+        }
+        if (d.kind === 'trap' && (def(tc).effect?.trapImmune || tc.unaffected === s.turn)) return false;
+        return true;
+      });
+      for (const t of valid) {
+        if (idx > 0) out.push({ type: 'activate', uid: c.uid, effectIdx: idx, target: t });
+        else out.push({ type: 'activate', uid: c.uid, target: t });
+      }
+    } else {
+      if (idx > 0) out.push({ type: 'activate', uid: c.uid, effectIdx: idx });
+      else out.push({ type: 'activate', uid: c.uid });
+    }
   }
-  return [{ type: 'activate', uid: c.uid }];
+  return out;
 }
 function responses(s, p) {
   const top = s.chain[s.chain.length - 1];
@@ -678,8 +717,11 @@ export function legalActions(s) {
   if (mainPhase) {
     for (const uid of me.hand) {
       const c = s.cards[uid], d = def(c);
+      if (d.specialFromHand && freeMZ(s, p) > 0 && d.specialFromHand.canSpecial(H, s, p, c)) {
+        out.push({ type: 'specialFromHand', uid });
+      }
       if (d.kind === 'monster') {
-        if (d.sub === 'ritual') continue;
+        if (d.sub === 'ritual' || d.noNormalSummon) continue;
         if (me.normalSummoned) continue;
         for (const tr of tributeSets(s, p, tributesNeeded(d.level))) {
           if (freeMZ(s, p) + tr.length < 1) continue;
@@ -690,15 +732,31 @@ export function legalActions(s) {
         out.push(...activationsFor(s, p, c, null, 1));
       }
     }
-    for (const c of spellTraps(s, p)) if (!c.faceUp && def(c).kind === 'spell') out.push(...activationsFor(s, p, c, null, 1));
+    for (const c of spellTraps(s, p)) if (!c.faceUp) out.push(...activationsFor(s, p, c, null, 1));
     for (const c of monsters(s, p)) {
       if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn && !locks(s, 'lockPos', (e) => e.lockPos(def(c)))) out.push({ type: 'changePos', uid: c.uid });
       if (!c.faceUp && c.setTurn < s.turn && !c.posChanged) out.push({ type: 'flipSummon', uid: c.uid });
-      if (c.faceUp && def(c).effect && !def(c).effect.trigger) out.push(...activationsFor(s, p, c, null, 1));
+      if (c.faceUp) out.push(...activationsFor(s, p, c, null, 1));
+    }
+    for (const uid of me.gy) {
+      const c = s.cards[uid], d = def(c);
+      if (d && d.effect?.gyIgnition && d.effect.gyIgnition.canActivate(H, s, p, c)) {
+        if (d.effect.gyIgnition.targets) {
+          for (const t of d.effect.gyIgnition.targets(H, s, p, c)) {
+            out.push({ type: 'activateGy', uid, target: t });
+          }
+        } else {
+          out.push({ type: 'activateGy', uid });
+        }
+      }
     }
     const myMonsters = monsters(s, p);
     for (const uid of me.extra) {
       const c = s.cards[uid], d = def(c);
+      if (d && d.contactFusion) {
+        const combos = d.contactFusion.findCombos(H, s, p, myMonsters);
+        for (const mats of combos) out.push({ type: 'contactFusion', uid, materials: mats });
+      }
       if (d && d.sub === 'synchro') {
         const combos = findSynchroCombos(s.cards, uid, myMonsters);
         for (const mats of combos) out.push({ type: 'synchro', uid, materials: mats });
@@ -709,8 +767,16 @@ export function legalActions(s) {
     const targets = monsters(s, other(p));
     for (const c of monsters(s, p)) {
       if (!c.faceUp || c.pos !== 'atk' || c.attacked) continue;
-      if (!targets.length) out.push({ type: 'attack', uid: c.uid, target: null });
-      else for (const t of targets) out.push({ type: 'attack', uid: c.uid, target: t.uid });
+      const d = def(c);
+      const isAttackAll = !!d.effect?.attackAll;
+      const attackedTargets = c.attackedTargets || [];
+      const validTargets = isAttackAll ? targets.filter((t) => !attackedTargets.includes(t.uid)) : targets;
+
+      if (!targets.length) {
+        if (!c.attacksDone) out.push({ type: 'attack', uid: c.uid, target: null });
+      } else {
+        for (const t of validTargets) out.push({ type: 'attack', uid: c.uid, target: t.uid });
+      }
     }
   }
   if (s.phase === 'main1' && s.turn > 1) out.push({ type: 'toBattle' });
@@ -756,6 +822,38 @@ export function apply(s, action) {
       emit(s, { t: 'flip', uid: c.uid, p, kind: 'flipSummon' });
       queueFlip(s, c);
       openTrigger(s, { kind: 'summoned', uid: c.uid });
+      break;
+    }
+    case 'specialFromHand': {
+      const c = s.cards[action.uid], d = def(c);
+      if (d && d.specialFromHand && d.specialFromHand.resolve) {
+        d.specialFromHand.resolve(H, s, p, c);
+      }
+      specialSummon(s, action.uid, p, action.pos || 'atk');
+      break;
+    }
+    case 'contactFusion': {
+      for (const u of (action.materials || [])) sendToGy(s, u, 'fusion');
+      const c = s.cards[action.uid];
+      const z = freeIdx(me.mz);
+      if (z >= 0) {
+        detach(s, c);
+        attach(s, c, 'mz', z, p);
+        c.faceUp = true;
+        c.pos = action.pos || 'atk';
+        c.summonTurn = s.turn;
+        c.attacked = false;
+        c.posChanged = false;
+        emit(s, { t: 'fusionSummon', uid: action.uid, p, materials: action.materials, pos: c.pos, zone: z });
+        queueSummonTrigger(s, action.uid);
+      }
+      break;
+    }
+    case 'activateGy': {
+      const c = s.cards[action.uid], d = def(c);
+      if (d && d.effect?.gyIgnition) {
+        d.effect.gyIgnition.resolve(H, s, p, c, action.target);
+      }
       break;
     }
     case 'changePos': {
@@ -809,7 +907,16 @@ function endTurn(s) {
   s.phase = 'end';
   emit(s, { t: 'phase', phase: 'end', p });
   giveBack(s);                                                   // monsters taken "until the End Phase" go home
-  for (const q of [0, 1]) for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
+  for (const q of [0, 1]) {
+    for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
+    for (const c of monsters(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
+    for (const uid of [...s.players[q].gy]) {
+      const c = s.cards[uid];
+      if (c && c.sentTurn === s.turn && def(c)?.effect?.endPhaseGy) {
+        def(c).effect.endPhaseGy(H, s, c, q);
+      }
+    }
+  }
   if (s.players[p].hand.length > HAND_LIMIT) { s.discarding = true; return; }
   nextTurn(s);
 }
@@ -840,7 +947,8 @@ function activate(s, p, action) {
   }
   c.faceUp = true;
   const trigger = s.chain.length ? null : (s.prio && s.prio.trigger) || null;
-  const link = { ctrl: p, uid: c.uid, target: action.target, speed: d.effect.speed, negated: false, trigger };
+  const eff = action.effectIdx === 1 && d.effect2 ? d.effect2 : d.effect;
+  const link = { ctrl: p, uid: c.uid, target: action.target, speed: eff.speed, negated: false, trigger, effectIdx: action.effectIdx || 0 };
   s.chain.push(link);
   emit(s, { t: 'activate', uid: c.uid, p, zone: c.zone, target: action.target, chainLink: s.chain.length });
   if (s.prio) { s.prio.passes = 0; s.prio.player = other(p); }
@@ -849,7 +957,22 @@ function activate(s, p, action) {
 
 function declareAttack(s, p, atkUid, tgtUid) {
   const a = s.cards[atkUid];
-  a.attacked = true;
+  const d = def(a);
+  a.attacksDone = (a.attacksDone || 0) + 1;
+  a.attackedTargets = a.attackedTargets || [];
+  if (tgtUid != null) a.attackedTargets.push(tgtUid);
+
+  const maxAttacks = d.effect?.attacks || 1;
+  const isAttackAll = !!d.effect?.attackAll;
+  const oppMonsters = monsters(s, other(p));
+
+  if (isAttackAll) {
+    if (oppMonsters.every((m) => a.attackedTargets.includes(m.uid))) {
+      a.attacked = true;
+    }
+  } else if (a.attacksDone >= maxAttacks) {
+    a.attacked = true;
+  }
   s.flow = { kind: 'attack', atk: atkUid, tgt: tgtUid, negated: false, endBattle: false };
   emit(s, { t: 'attack', uid: atkUid, target: tgtUid, p });
   openTrigger(s, { kind: 'attackDeclared', attacker: atkUid, target: tgtUid });
@@ -865,8 +988,10 @@ function continueResolving(s) {
   while (s.chain.length && !s.choice) {
     const link = s.chain.pop();
     const c = s.cards[link.uid];
+    const cardDef = def(c);
+    const eff = link.effectIdx === 1 && cardDef.effect2 ? cardDef.effect2 : cardDef.effect;
     emit(s, { t: 'resolve', uid: link.uid, p: link.ctrl, chainLink: s.chain.length + 1 });
-    if (!link.negated) def(c).effect.resolve(H, s, link);
+    if (!link.negated && eff) eff.resolve(H, s, link);
     if (s.choice) return;                                        // (the link is finished once the choice is made)
     finalizeLink(s, link);
     checkWin(s);
@@ -879,15 +1004,19 @@ function continueResolving(s) {
 function finalizeLink(s, link) {
   const c = s.cards[link.uid];
   if (c.loc !== 'sz' || !c.faceUp) return;
-  if (def(c).sub === 'equip' && c.equippedTo != null) return;    // an Equip Card stays on the field while it has a monster
-  if (def(c).effect.stays) return;                                // Field Spells and Continuous cards stay
+  const cardDef = def(c);
+  const eff = link.effectIdx === 1 && cardDef.effect2 ? cardDef.effect2 : cardDef.effect;
+  if (cardDef.sub === 'equip' && c.equippedTo != null) return;    // an Equip Card stays on the field while it has a monster
+  if (eff && eff.stays) return;                                // Field Spells and Continuous cards stay
   sendToGy(s, c.uid, 'spent');
 }
 function finishChoice(s) {
   const ch = s.choice;
   s.choice = null;
   if (ch.stage === 'trigger') { pushTriggerLink(s, ch.trig.uid, ch.player, ch.picked[0]); return; }
-  def(s.cards[ch.link.uid]).effect.stages[ch.stage](H, s, ch.link, ch.picked);
+  const cardDef = def(s.cards[ch.link.uid]);
+  const eff = ch.link.effectIdx === 1 && cardDef.effect2 ? cardDef.effect2 : cardDef.effect;
+  eff.stages[ch.stage](H, s, ch.link, ch.picked);
   if (s.choice) return;                                          // another decision follows
   finalizeLink(s, ch.link);
   checkWin(s);
@@ -902,11 +1031,13 @@ function queueFlip(s, c) {
 function startTrigger(s) {
   const t = s.triggers.shift();
   const c = s.cards[t.uid];
-  const e = def(c).effect;
-  if (!e || (t.kind === 'sentToGy' && c.loc !== 'gy') || (t.kind === 'summoned' && c.loc !== 'mz')) return;
-  if (e.canActivate && !e.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid })) return;
-  if (e.targets) {
-    const opts = e.targets(H, s, t.ctrl, c).filter((u) => {
+  const d = def(c);
+  if (!d || (t.kind === 'sentToGy' && c.loc !== 'gy') || (t.kind === 'summoned' && c.loc !== 'mz')) return;
+  const eff = (d.effect && d.effect.trigger === t.kind) ? d.effect : (d.effect2 && d.effect2.trigger === t.kind) ? d.effect2 : null;
+  if (!eff) return;
+  if (eff.canActivate && !eff.canActivate(H, s, t.ctrl, c, { kind: t.kind, uid: t.uid })) return;
+  if (eff.targets) {
+    const opts = eff.targets(H, s, t.ctrl, c).filter((u) => {
       const tc = s.cards[u];
       return !(tc && tc.ctrl !== t.ctrl && tc.faceUp && (def(tc).effect?.targetImmune || hasDragonProtection(s, tc)));
     });
@@ -955,8 +1086,27 @@ function finishAttack(s) {
     }
     else if (A < D) damage(s, a.ctrl, D - A);
   }
+
+  // Post-battle effects (e.g. Twin Burst banish, Ultimate Creature destroy)
+  if (a.loc === 'mz') {
+    if (def(a).effect?.afterBattleBanish && t.loc === 'mz') {
+      banish(s, t.uid);
+    }
+    if (a.destroyBattledOpponent === s.turn && t.loc === 'mz') {
+      destroyBattle(s, t);
+    }
+  }
+  if (t.loc === 'mz' && t.destroyBattledOpponent === s.turn && a.loc === 'mz') {
+    destroyBattle(s, a);
+  }
 }
-function destroyBattle(s, c) { if (c.loc === 'mz') sendToGy(s, c.uid, 'battle'); }
+function destroyBattle(s, c) {
+  if (c.loc === 'mz') {
+    const d = def(c);
+    if (d.effect?.battleIndestructible || c.battleIndestructible === s.turn) return;
+    sendToGy(s, c.uid, 'battle');
+  }
+}
 
 // Move the duel forward until a player must decide something. Players with nothing legal to respond with pass
 // automatically, so the human is only asked when they actually have a response.
@@ -981,12 +1131,13 @@ function settle(s) {
 export const testing = {
   place(s, p, id, loc, opts = {}) {
     const uid = ++s.uid;
-    const c = { uid, id, owner: p, ctrl: p, loc: null, zone: -1, faceUp: !!opts.faceUp, pos: opts.pos || 'atk', setTurn: opts.setTurn ?? -1, summonTurn: opts.summonTurn ?? -1, attacked: false, posChanged: false };
+    const c = { uid, id, owner: p, ctrl: p, loc: null, zone: -1, faceUp: !!opts.faceUp, pos: opts.pos || 'atk', setTurn: opts.setTurn ?? -1, summonTurn: opts.summonTurn ?? -1, sentTurn: opts.sentTurn ?? -1, attacked: false, posChanged: false };
     s.cards[uid] = c;
     const zone = opts.zone ?? (loc === 'mz' ? freeIdx(s.players[p].mz) : loc === 'sz' ? freeIdx(s.players[p].sz) : -1);
     attach(s, c, loc, zone, p);
     return uid;
   },
+  toGy(s, uid) { sendToGy(s, uid, 'test'); },
   clearHand(s, p) { for (const u of [...s.players[p].hand]) { const c = s.cards[u]; detach(s, c); attach(s, c, 'banish'); } },
   settle,
 };

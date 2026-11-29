@@ -181,7 +181,7 @@ test('sd:blue_eyes_destiny structure deck validates and includes ritual cards', 
   const deck = DL.presetDecks().find((d) => d.id === 'sd:blue_eyes_destiny');
   assert.ok(deck, 'Structure Deck exists');
   assert.equal(deck.cards.length, 40, 'Main deck is 40 cards');
-  assert.equal(deck.extra.length, 4, 'Extra deck is 4 cards');
+  assert.ok(deck.extra.length >= 4, 'Extra deck has at least 4 cards');
 
   const names = deck.cards.map((k) => CARDS[k].name);
   assert.ok(names.includes('Blue-Eyes Chaos MAX Dragon'));

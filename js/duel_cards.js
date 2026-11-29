@@ -559,6 +559,206 @@ synchroMonster('blue_eyes_spirit_dragon', 'Blue-Eyes Spirit Dragon', 9, 2500, 30
   '1 Tuner + 1+ non-Tuner "Blue-Eyes" monsters. Neither player can Special Summon 2 or more monsters at the same time. You can Tribute this Synchro Summoned card; Special Summon 1 LIGHT Dragon Synchro Monster from your Extra Deck in Defense Position, except "Blue-Eyes Spirit Dragon".'
 );
 
+monster('blue_eyes_alternative_white_dragon', 'Blue-Eyes Alternative White Dragon', 8, 3000, 2500, 'Dragon', 'LIGHT', {
+  speed: 1,
+  canActivate: (H, s, ctrl, self) => self.loc === 'mz' && self.faceUp && !self.usedIgnition && H.monsters(s, 1 - ctrl).length > 0,
+  targets: (H, s, ctrl) => H.monsters(s, 1 - ctrl).map((c) => c.uid),
+  resolve: (H, s, link) => {
+    const self = s.cards[link.uid];
+    if (self) {
+      self.usedIgnition = true;
+      self.attacked = true;
+    }
+    if (link.target != null) H.destroy(s, link.target);
+  },
+}, 'Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by revealing "Blue-Eyes White Dragon" in your hand. This card\'s name becomes "Blue-Eyes White Dragon" while on the field or in the GY. Once per turn: You can target 1 monster your opponent controls; destroy it. This card cannot attack the turn this effect is activated.');
+CARDS['blue_eyes_alternative_white_dragon'].noNormalSummon = true;
+CARDS['blue_eyes_alternative_white_dragon'].specialFromHand = {
+  canSpecial: (H, s, p, self) => s.players[p].hand.some((u) => u !== self.uid && (H.def(s.cards[u])?.id === 'blue_eyes_white_dragon' || H.def(s.cards[u])?.name === 'Blue-Eyes White Dragon')),
+  resolve: (H, s, p, self) => {
+    const bewd = s.players[p].hand.find((u) => u !== self.uid && (H.def(s.cards[u])?.id === 'blue_eyes_white_dragon' || H.def(s.cards[u])?.name === 'Blue-Eyes White Dragon'));
+    if (bewd) H.reveal?.(s, bewd, p);
+  }
+};
+CARDS['blue_eyes_alternative_white_dragon'].asCard = (c, base) => (c.loc === 'mz' || c.loc === 'gy') ? { ...base, name: 'Blue-Eyes White Dragon' } : base;
+
+monster('the_white_stone_of_ancients', 'The White Stone of Ancients', 1, 600, 500, 'Dragon', 'LIGHT', {
+  speed: 1,
+  endPhaseGy: (H, s, c, p) => {
+    if (H.freeMZ(s, p) <= 0) return;
+    const opts = s.players[p].deck.filter((u) => {
+      const d = H.def(s.cards[u]);
+      return d && d.kind === 'monster' && (d.id === 'blue_eyes_white_dragon' || d.name?.includes('Blue-Eyes'));
+    });
+    if (opts.length) H.specialSummon(s, opts[0], p, 'atk');
+  },
+  gyIgnition: {
+    canActivate: (H, s, p, self) => s.players[p].gy.some((u) => u !== self.uid && (H.def(s.cards[u])?.id === 'blue_eyes_white_dragon' || H.def(s.cards[u])?.name?.includes('Blue-Eyes'))),
+    targets: (H, s, p, self) => s.players[p].gy.filter((u) => u !== self.uid && (H.def(s.cards[u])?.id === 'blue_eyes_white_dragon' || H.def(s.cards[u])?.name?.includes('Blue-Eyes'))),
+    resolve: (H, s, p, self, target) => {
+      H.banish(s, self.uid);
+      if (target != null) {
+        const tc = s.cards[target];
+        if (tc && tc.loc === 'gy') {
+          H.detach(s, tc);
+          H.attach(s, tc, 'hand');
+        }
+      }
+    }
+  }
+}, 'Once per turn, during the End Phase, if this card is in the GY because it was sent there this turn: You can Special Summon 1 "Blue-Eyes" monster from your Deck. You can banish this card from your GY, then target 1 "Blue-Eyes" monster in your GY; add it to your hand.', true);
+
+monster('dragon_spirit_of_white', 'Dragon Spirit of White', 8, 2500, 2000, 'Dragon', 'LIGHT', {
+  speed: 1, trigger: 'summoned',
+  canActivate: (H, s, ctrl, self, ev) => ev && ev.kind === 'summoned' && ev.uid === self.uid && H.spellTraps(s, 1 - ctrl).length > 0,
+  targets: (H, s, ctrl) => H.spellTraps(s, 1 - ctrl).map((c) => c.uid),
+  resolve: (H, s, link) => {
+    if (link.target != null) H.banish(s, link.target);
+  }
+}, '(This card is always treated as a "Blue-Eyes" card.) This card is treated as a Normal Monster while in the hand or GY. When this card is Normal or Special Summoned: You can target 1 Spell/Trap your opponent controls; banish it. (Quick Effect): You can Tribute this card; Special Summon 1 "Blue-Eyes White Dragon" from your hand.');
+CARDS['dragon_spirit_of_white'].asCard = (c, base) => (c.loc === 'hand' || c.loc === 'gy') ? { ...base, sub: 'normal' } : base;
+CARDS['dragon_spirit_of_white'].effect2 = {
+  speed: 2,
+  canActivate: (H, s, ctrl, self) => self.loc === 'mz' && self.faceUp && s.players[ctrl].hand.some((u) => { const d = H.def(s.cards[u]); return d && (d.id === 'blue_eyes_white_dragon' || d.name === 'Blue-Eyes White Dragon'); }),
+  resolve: (H, s, link) => {
+    H.sendToGy(s, link.uid, 'tribute');
+    const bewd = s.players[link.ctrl].hand.find((u) => { const d = H.def(s.cards[u]); return d && (d.id === 'blue_eyes_white_dragon' || d.name === 'Blue-Eyes White Dragon'); });
+    if (bewd != null) H.specialSummon(s, bewd, link.ctrl, 'atk');
+  }
+};
+
+fusionMonster('blue_eyes_twin_burst_dragon', 'Blue-Eyes Twin Burst Dragon', 10, 3000, 2500, 'Dragon', 'LIGHT',
+  ['blue_eyes_white_dragon', 'blue_eyes_white_dragon'],
+  {
+    battleIndestructible: true,
+    attacks: 2,
+    afterBattleBanish: true,
+  },
+  '2 "Blue-Eyes White Dragon". Must be either Fusion Summoned, or Special Summoned by sending the above monsters you control to the GY. Cannot be destroyed by battle. This card can make up to 2 attacks on monsters during each Battle Phase. At the end of the Damage Step, if this card attacked an opponent\'s monster, but the opponent\'s monster was not destroyed by the battle: You can banish that opponent\'s monster.'
+);
+CARDS['blue_eyes_twin_burst_dragon'].contactFusion = {
+  findCombos: (H, s, p, myMonsters) => {
+    const bewds = myMonsters.filter((c) => c.faceUp && H.def(c)?.name === 'Blue-Eyes White Dragon').map((c) => c.uid);
+    if (bewds.length < 2) return [];
+    const combos = [];
+    for (let i = 0; i < bewds.length; i++) {
+      for (let j = i + 1; j < bewds.length; j++) {
+        combos.push([bewds[i], bewds[j]]);
+      }
+    }
+    return combos;
+  }
+};
+
+fusionMonster('neo_blue_eyes_ultimate_dragon', 'Neo Blue-Eyes Ultimate Dragon', 12, 4500, 3800, 'Dragon', 'LIGHT',
+  ['blue_eyes_white_dragon', 'blue_eyes_white_dragon', 'blue_eyes_white_dragon'],
+  { attacks: 3 },
+  '3 "Blue-Eyes White Dragon". At the end of the Damage Step, if this Fusion Summoned card attacked: You can attack up to 3 times per Battle Phase. During either player\'s turn, when a card or effect is activated that targets a "Blue-Eyes" monster(s) you control: You can banish this card from your GY; negate the activation, and if you do, destroy that card.'
+);
+
+fusionMonster('blue_eyes_tyrant_dragon', 'Blue-Eyes Tyrant Dragon', 8, 3400, 2900, 'Dragon', 'LIGHT',
+  ['blue_eyes_white_dragon', (d) => d && d.type === 'Dragon'],
+  {
+    trapImmune: true,
+    attackAll: true,
+  },
+  '"Blue-Eyes White Dragon" + 1 Dragon monster. Must first be either Fusion Summoned, or Special Summoned by Tributing 1 "Blue-Eyes White Dragon" equipped with a Fusion Monster. Unaffected by Trap Cards or effects. This card can attack all monsters your opponent controls once each.'
+);
+
+spell('burst_stream_of_destruction', 'Burst Stream of Destruction', 'normal',
+  'If you control a "Blue-Eyes White Dragon": Destroy all monsters your opponent controls. "Blue-Eyes White Dragon" you control cannot attack the turn you activate this card.',
+  {
+    speed: 1,
+    canActivate: (H, s, ctrl) => H.monsters(s, ctrl).some((c) => c.faceUp && H.def(c)?.name === 'Blue-Eyes White Dragon') && H.monsters(s, 1 - ctrl).length > 0,
+    resolve: (H, s, link) => {
+      for (const c of H.monsters(s, 1 - link.ctrl)) H.destroy(s, c.uid);
+      for (const c of H.monsters(s, link.ctrl)) if (H.def(c)?.name === 'Blue-Eyes White Dragon') c.attacked = true;
+    }
+  }
+);
+
+spell('the_melody_of_awakening_dragon', 'The Melody of Awakening Dragon', 'normal',
+  'Discard 1 card; add up to 2 Dragon monsters with 3000 or more ATK and 2500 or less DEF from your Deck to your hand.',
+  {
+    speed: 1,
+    canActivate: (H, s, ctrl, self) => s.players[ctrl].hand.length >= 2 && s.players[ctrl].deck.some((u) => {
+      const d = H.def(s.cards[u]);
+      return d && d.kind === 'monster' && d.type === 'Dragon' && d.atk >= 3000 && d.def <= 2500;
+    }),
+    resolve: (H, s, link) => {
+      const hand = s.players[link.ctrl].hand.filter((u) => u !== link.uid);
+      if (!hand.length) return;
+      H.ask(s, { player: link.ctrl, kind: 'hand', options: hand, count: 1, stage: 'pickDragons', link });
+    },
+    stages: {
+      pickDragons: (H, s, link, picked) => {
+        H.discard(s, picked[0]);
+        const dragons = s.players[link.ctrl].deck.filter((u) => {
+          const d = H.def(s.cards[u]);
+          return d && d.kind === 'monster' && d.type === 'Dragon' && d.atk >= 3000 && d.def <= 2500;
+        });
+        if (!dragons.length) return;
+        const count = Math.min(2, dragons.length);
+        H.ask(s, { player: link.ctrl, kind: 'deck', options: dragons, count, stage: 'addDragons', link });
+      },
+      addDragons: (H, s, link, picked) => {
+        for (const u of picked) H.searchToHand(s, u);
+      }
+    }
+  }
+);
+
+spell('trade_in', 'Trade-In', 'normal',
+  'Discard 1 Level 8 monster; draw 2 cards.',
+  {
+    speed: 1,
+    canActivate: (H, s, ctrl, self) => s.players[ctrl].deck.length >= 2 && s.players[ctrl].hand.some((u) => u !== self.uid && H.def(s.cards[u])?.kind === 'monster' && H.def(s.cards[u])?.level === 8),
+    resolve: (H, s, link) => {
+      const lv8s = s.players[link.ctrl].hand.filter((u) => u !== link.uid && H.def(s.cards[u])?.kind === 'monster' && H.def(s.cards[u])?.level === 8);
+      if (!lv8s.length) return;
+      H.ask(s, { player: link.ctrl, kind: 'hand', options: lv8s, count: 1, stage: 'draw', link });
+    },
+    stages: {
+      draw: (H, s, link, picked) => {
+        H.discard(s, picked[0]);
+        H.draw(s, link.ctrl, 2);
+      }
+    }
+  }
+);
+
+trap('the_ultimate_creature_of_destruction', 'The Ultimate Creature of Destruction',
+  'Target 1 "Blue-Eyes" monster you control; this turn, that face-up monster is unaffected by card effects, except its own, it cannot be destroyed by battle, also any opponent\'s monster it battles is destroyed at the end of the Damage Step.',
+  {
+    speed: 2,
+    canActivate: (H, s, ctrl) => H.monsters(s, ctrl).some((c) => c.faceUp && (H.def(c)?.id === 'blue_eyes_white_dragon' || H.def(c)?.name?.includes('Blue-Eyes'))),
+    targets: (H, s, ctrl) => H.monsters(s, ctrl).filter((c) => c.faceUp && (H.def(c)?.id === 'blue_eyes_white_dragon' || H.def(c)?.name?.includes('Blue-Eyes'))).map((c) => c.uid),
+    resolve: (H, s, link) => {
+      if (link.target != null) {
+        const c = s.cards[link.target];
+        if (c) {
+          c.unaffected = s.turn;
+          c.battleIndestructible = s.turn;
+          c.destroyBattledOpponent = s.turn;
+        }
+      }
+    }
+  }
+);
+
+trap('destined_rivals', 'Destined Rivals',
+  'If you control "Blue-Eyes White Dragon" or "Dark Magician": Negate the effects of all face-up monsters your opponent currently controls until the end of this turn.',
+  {
+    speed: 2,
+    canActivate: (H, s, ctrl) => H.monsters(s, ctrl).some((c) => c.faceUp && (H.def(c)?.name === 'Blue-Eyes White Dragon' || H.def(c)?.name === 'Dark Magician')) && H.monsters(s, 1 - ctrl).some((c) => c.faceUp),
+    resolve: (H, s, link) => {
+      for (const c of H.monsters(s, 1 - link.ctrl)) {
+        if (c.faceUp) c.negatedUntil = s.turn;
+      }
+    }
+  }
+);
+
 // ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
 function deck(spec) {
   const out = [];
@@ -1016,6 +1216,50 @@ const META = {
  "blue_eyes_spirit_dragon": {
   "ygo": 59822133,
   "rarity": "Ultra Rare"
+ },
+ "blue_eyes_alternative_white_dragon": {
+  "ygo": 38517737,
+  "rarity": "Ultra Rare"
+ },
+ "the_white_stone_of_ancients": {
+  "ygo": 71039903,
+  "rarity": "Super Rare"
+ },
+ "dragon_spirit_of_white": {
+  "ygo": 45467446,
+  "rarity": "Ultra Rare"
+ },
+ "blue_eyes_twin_burst_dragon": {
+  "ygo": 2129638,
+  "rarity": "Ultra Rare"
+ },
+ "neo_blue_eyes_ultimate_dragon": {
+  "ygo": 56532353,
+  "rarity": "Super Rare"
+ },
+ "blue_eyes_tyrant_dragon": {
+  "ygo": 11443677,
+  "rarity": "Super Rare"
+ },
+ "burst_stream_of_destruction": {
+  "ygo": 17655904,
+  "rarity": "Ultra Rare"
+ },
+ "the_melody_of_awakening_dragon": {
+  "ygo": 48800175,
+  "rarity": "Super Rare"
+ },
+ "trade_in": {
+  "ygo": 38120068,
+  "rarity": "Common"
+ },
+ "the_ultimate_creature_of_destruction": {
+  "ygo": 56920308,
+  "rarity": "Super Rare"
+ },
+ "destined_rivals": {
+  "ygo": 22634473,
+  "rarity": "Common"
  }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
