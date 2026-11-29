@@ -1,5 +1,13 @@
 # TODO: Yu-Gi-Oh! AR duel mode
 
+> **Note for Gemini (or any agent picking this up): start here.**
+> - Your job is **Task 1 only**: script the **Metal Raiders** set (MRD). Do not start Task 2 (engine work); another agent owns `js/duel_engine.js` and `js/duel_scene.js`.
+> - Create a new branch from `main` named `gemini/metal-raiders`. Never push to `main`; the owner reviews and merges.
+> - Work in small batches (about 15 to 25 cards), and after each batch run `node --test tests/*.test.mjs` and `python3 tools/stamp.py`, then commit and push.
+> - If a card needs something the engine cannot do, **do not fake it**: skip it and list it under "Skipped (needs engine work)" at the bottom of this file with the reason.
+> - When you finish or get stuck, add a short "Report" section at the bottom of this file: what you scripted, what you skipped, what failed, and what you could not test.
+> - Match each card's real text from YGOPRODeck. If you simplify a rule, write it in `README.md` under "Simplified". Do not invent card text or ids.
+
 Read `CLAUDE.md` (rules for working in this repo) and the "Duel mode" section of `README.md` first. This file lists what is left,
 in priority order, with how to check each piece is done. The goal is to make more of the real card pool playable, one set at a time,
 oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
@@ -57,3 +65,9 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 ## Known simplifications (also listed in README "Simplified")
 A Field Spell takes a Spell/Trap zone and replaces your previous one; Armed Ninja and Reaper of the Cards only target face-up cards; Stop Defense only targets
 face-up monsters; Sangan and Witch of the Black Forest have no "once per turn / same name" lock; flip effects activate after the Summon's response window.
+
+## Skipped (needs engine work)
+(An agent adds lines here: card name, set, why.)
+
+## Report
+(An agent adds its report here when done.)
