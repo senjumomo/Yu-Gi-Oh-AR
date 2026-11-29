@@ -1186,6 +1186,7 @@ renderer.setAnimationLoop(frame);
 function beginExperience() {
   if (state.activity === "duel") { startDuel(); return; }
   state.year = null;
+  fx.setLevel(FX_PINNED ?? 2);
   state.chosen = menuSet || state.sets[0];
   buildShelf({ focus: state.chosen });
 }
@@ -1194,7 +1195,7 @@ function startDuel() {
   state.token++;
   clearScene();
   setPhase("duel");
-  hideInfo(); setPips(null); setHint(""); fx.rays(false);
+  hideInfo(); setPips(null); setHint(""); fx.rays(false); fx.setLevel(0);   // (no haze or motes over your table)
   if (state.mode === "flat") {                          // on screen: look down at the mat from the player's seat
     camera.fov = 54; camera.updateProjectionMatrix();
     camera.position.set(0, 1.3, 0.2);

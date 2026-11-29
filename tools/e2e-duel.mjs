@@ -109,6 +109,96 @@ ok(Object.keys(counts).length >= 4, "several kinds of move were exercised: " + O
 const drift1 = await h.hook(() => __packvr.duel.drift);
 ok(drift1 === 0, "the scene never drifted from the engine's state (" + drift1 + ")");
 
+// ================= 1b. board scenarios: the menus the random game rarely reaches ===============================
+const dbgx = (fn, arg) => h.page.evaluate(fn, arg);
+const waitAsk = (label) => h.wait(() => __packvr.duel.debug.pending().awaiting, null, label, 60000);
+const clickCard = async (uid) => click(await where.card(uid), "card " + uid);
+const clickBtn = async (t) => click(await where.button(t), "button " + t);
+const place = (p, id, loc, o) => h.hook(([p, id, loc, o]) => __packvr.duel.debug.place(p, id, loc, o), [p, id, loc, o || {}]);
+const locOf = (uid) => h.hook((u) => __packvr.duel.debug.s.cards[u].loc, uid);
+async function scenario(seed, first = "0") {
+  await startDuel({ seed, first });
+  await waitAsk("your first turn");
+  await h.sleep(300);
+  await h.hook(() => { const d = __packvr.duel.debug; d.clearHand(0); d.clearHand(1); });
+}
+
+// A. Tribute Summon: pick the monster to sacrifice by tapping it
+await scenario("21");
+const skull = await place(0, "summoned_skull", "hand");
+const fang = await place(0, "silver_fang", "mz", { faceUp: true, summonTurn: 0 });
+const other = await place(0, "mammoth_graveyard", "mz", { faceUp: true, summonTurn: 0 });
+await h.sleep(500);
+await clickCard(skull); await clickBtn("Summon");
+ok((await uiState()).mode?.kind === "tribute", "A. a level 6 monster asks which monster to Tribute");
+await h.shot("4a-tribute");
+await clickCard(fang);
+await h.sleep(900);
+ok((await locOf(skull)) === "mz" && (await locOf(fang)) === "gy" && (await locOf(other)) === "mz", "A. tapping the monster sacrifices it and summons Summoned Skull");
+
+// B. Monster Reborn: choose a target out of the opponent's Graveyard viewer
+await scenario("22");
+const bewd = await place(1, "blue_eyes_white_dragon", "gy");
+const mr = await place(0, "monster_reborn", "hand");
+await h.sleep(500);
+await clickCard(mr); await clickBtn("Activate");
+ok((await uiState()).mode?.kind === "target", "B. Monster Reborn asks for a target");
+await click(await where.pile(1, "gy"), "opponent graveyard");
+await h.sleep(400);
+await h.shot("4b-graveyard");
+ok(!!(await where.viewerCard(bewd)), "B. tapping the Graveyard shows its cards");
+await click(await where.viewerCard(bewd), "viewer card");
+await h.sleep(1500);
+ok((await locOf(bewd)) === "mz", "B. picking the dragon in the viewer revives it on your side");
+
+// C. Responding to the opponent: a Trap Hole you Set answers its summon; a second time you pass
+for (const [label, pass] of [["activate", false], ["pass", true]]) {
+  await scenario(pass ? "24" : "23");
+  const th = await place(0, "trap_hole", "sz", { faceUp: false, setTurn: 0 });
+  const ox = await place(1, "battle_ox", "hand");
+  await h.sleep(500);
+  await clickBtn("End Turn");
+  await h.wait(() => { const d = __packvr.duel.debug; return d.pending().awaiting && d.s.prio; }, null, "the prompt to respond to the summon", 90000);
+  await h.sleep(500);
+  await h.shot("4c-respond-" + label);
+  const prompt = await h.hook(() => __packvr.duel.debug.s.prio.trigger);
+  ok(prompt && prompt.kind === "summoned", `C. you are asked to respond when the opponent summons (${label})`);
+  if (!pass) {
+    await clickCard(th); await clickBtn("Activate");
+    await h.sleep(1800);
+    ok((await locOf(ox)) === "gy", "C. Trap Hole destroys the summoned monster");
+  } else {
+    await clickBtn("Pass");
+    await h.sleep(1200);
+    ok((await locOf(ox)) === "mz", "C. passing lets the summon stand");
+  }
+}
+
+// D. Hand limit: discard down to eight by tapping cards
+await scenario("25");
+const extra = [];
+for (let i = 0; i < 10; i++) extra.push(await place(0, "silver_fang", "hand"));
+await h.sleep(400);
+await clickBtn("End Turn");
+await h.wait(() => __packvr.duel.debug.s.discarding, null, "the discard prompt", 30000);
+await h.sleep(300);
+await h.shot("4d-discard");
+await clickCard(extra[0]); await h.sleep(500); await clickCard(extra[1]); await h.sleep(800);
+ok((await h.hook(() => __packvr.duel.debug.s.players[0].hand.length)) === 8, "D. over the hand limit you tap cards to discard down to 8");
+
+// E. Flip Summon and changing position
+await scenario("26");
+const setm = await place(0, "battle_ox", "mz", { faceUp: false, pos: "def", setTurn: 0, summonTurn: 0 });
+const upm = await place(0, "axe_raider", "mz", { faceUp: true, summonTurn: 0 });
+await h.sleep(500);
+await clickCard(setm); await clickBtn("Flip Summon"); await h.sleep(900);
+ok((await h.hook((u) => { const c = __packvr.duel.debug.s.cards[u]; return c.faceUp && c.pos === "atk"; }, setm)), "E. a Set monster can be Flip Summoned");
+await clickCard(upm); await clickBtn("Defense Position"); await h.sleep(900);
+ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].pos, upm)) === "def", "E. a monster can be switched to Defense Position");
+await h.shot("4e-positions");
+
+ok((await h.hook(() => __packvr.duel.drift)) === 0, "the scenarios never drifted either");
+
 // ================= 2. the AI plays both sides to the end ======================================================
 await startDuel({ seed: "3", first: "1", autoduel: "1", duelspeed: "40" });
 await h.wait(() => __packvr.duel.over, null, "the duel to finish", 240000);

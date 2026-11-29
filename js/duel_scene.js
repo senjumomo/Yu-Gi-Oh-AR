@@ -14,7 +14,7 @@ import * as P from "./packs.js";
 import { makeHoloMaterial, holoTexture, updateTilt } from "./shaders.js";
 import { makeSoftGlow } from "./fx.js";
 import { roundedMask } from "./art.js";
-import { createDuel, legalActions, apply } from "./duel_engine.js";
+import { createDuel, legalActions, apply, testing } from "./duel_engine.js";
 import { chooseAction } from "./duel_ai.js";
 import { CARDS } from "./duel_cards.js";
 import { CARD, MAT, zoneXZ, drawMat, drawCardFace } from "./duel_art.js";
@@ -193,6 +193,7 @@ export function createDuelScene(env) {
     for (const p of [0, 1]) {
       const pl = s.players[p];
       v.deck[p] = [...pl.deck]; v.hand[p] = [...pl.hand]; v.gy[p] = [...pl.gy];
+      for (const uid of pl.banish) setV(uid, "banish", -1, false, "atk", p);
       for (const uid of pl.deck) setV(uid, "deck", -1, false, "atk", p);
       pl.hand.forEach((uid) => setV(uid, "hand", -1, false, "atk", p));
       pl.gy.forEach((uid) => setV(uid, "gy", -1, true, "atk", p));
@@ -897,8 +898,8 @@ export function createDuelScene(env) {
       dc.off.lerp(dc.offT, 1 - Math.exp(-dt * 16));
       const moving = Math.hypot(c.x - g.x, c.z - g.z) + Math.abs(c.y - g.y) > 0.004 || Math.abs(c.flip - g.flip) > 0.05;
       const pileHidden = !moving && (dc.v.loc === "deck" || (dc.v.loc === "gy" && view.gy[dc.owner][view.gy[dc.owner].length - 1] !== dc.uid));
-      dc.group.visible = !pileHidden;
-      if (pileHidden) continue;
+      dc.group.visible = !pileHidden && dc.v.loc !== "banish";
+      if (!dc.group.visible) continue;
       const dist = Math.hypot(c.x - g.x, c.z - g.z);
       const lift = Math.min(0.07, dist * 0.35) + Math.abs(Math.sin(c.flip)) * CARD.w * 0.5;
       dc.group.position.set(c.x + dc.off.x, c.y + dc.off.y + lift, c.z + dc.off.z);
@@ -950,6 +951,15 @@ export function createDuelScene(env) {
     get ui() { return ui; }, get s() { return s; }, dcs, piles, btns, sys: sysBtns, matHit, root, viewerCards, submit, refreshUI,
     pending: () => ({ awaiting, ui: { ...ui, legal: ui.legal.length } }),
     suggest: () => chooseAction(s),
+    /** Test helpers: put a card somewhere (the scene shows it at once), clear a hand, and re-read the engine's state. */
+    place(player, id, loc, o = {}) {
+      const uid = testing.place(s, player, id, loc, o);
+      const dc = makeDc(s.cards[uid]); dcs.set(uid, dc);
+      view = viewFromEngine(); retarget(); Object.assign(dc.cur, dc.tgt); refreshUI();
+      return uid;
+    },
+    clearHand(player) { testing.clearHand(s, player); view = viewFromEngine(); retarget(); refreshUI(); },
+    settle() { testing.settle(s); view = viewFromEngine(); retarget(); refreshUI(); },
     worldOf(obj) { return obj.getWorldPosition(new THREE.Vector3()).toArray(); },
     screenOf(obj, camera) { const v = new THREE.Vector3(); obj.getWorldPosition(v); v.project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; },
   };
