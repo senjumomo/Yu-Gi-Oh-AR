@@ -20,6 +20,7 @@ import { CARDS } from "./duel_cards.js";
 import { CARD, MAT, zoneXZ, drawMat, drawCardFace } from "./duel_art.js";
 import { createFxKit } from "./duel_fxkit.js";
 import { createCardFx } from "./duel_cardfx.js";
+import { tutorialDecks, TUTORIAL_STEPS } from "./duel_tutorial.js";
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const smooth = (cur, target, dt, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
@@ -52,6 +53,21 @@ function drawLP(ctx, w, h, st) {
     ctx.fillStyle = on ? col : trail ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.12)";
     ctx.beginPath(); ctx.roundRect(bx + i * seg + 0.8, h - 15, Math.max(1, (seg - 1.6) * (on ? part : 1)), 5, 1.5); ctx.fill();
   }
+}
+function drawCoach(ctx, w, h, st) {
+  if (!st.title) return;
+  const accent = st.done ? UI.THEME.mint : UI.THEME.gold;
+  ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 10;
+  UI.glass(ctx, 0, 0, w, h, { r: 12, alpha: 0.92, tint: accent, edge: 1.4 });
+  ctx.restore();
+  ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  ctx.font = `800 12px ${UI.FONT}`; ctx.letterSpacing = "2px"; ctx.fillStyle = accent; ctx.fillText(st.title.toUpperCase(), 18, 18); ctx.letterSpacing = "0px";
+  ctx.textAlign = "right"; ctx.font = `700 10px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(`${st.n} / ${st.total}`, w - 16, 18);
+  ctx.textAlign = "left"; ctx.font = `600 13.5px ${UI.FONT}`; ctx.fillStyle = UI.THEME.text;
+  let y = 42;
+  for (const line of UI.wrap(ctx, st.text, w - 36).slice(0, 6)) { ctx.fillText(line, 18, y); y += 18; }
+  const bw = (w - 36) / st.total;                                                           // progress dots along the bottom
+  for (let i = 0; i < st.total; i++) { ctx.fillStyle = i < st.n ? accent : "rgba(255,255,255,0.16)"; ctx.beginPath(); ctx.roundRect(18 + i * bw + 1, h - 10, bw - 3, 3, 1.5); ctx.fill(); }
 }
 function drawResult(ctx, w, h, st) {
   if (!st.title) return;
@@ -422,6 +438,22 @@ export function createDuelScene(env) {
   const resultPanel = UI.makePanel(0.42, 0.235, drawResult, { order: 58 });
   resultPanel.position.set(0, 0.17, 0.1); resultPanel.rotation.x = -0.8; resultPanel.visible = false;
   root.add(resultPanel);
+  // The guided practice duel's coach: one step at a time, moving on when you do what it asks (see js/duel_tutorial.js).
+  const coachPanel = UI.makePanel(0.36, 0.17, drawCoach, { order: 57 });
+  coachPanel.position.set(-0.52, 0.09, -0.08); coachPanel.rotation.set(-0.75, 0.42, 0, "YXZ"); coachPanel.visible = false;
+  root.add(coachPanel);
+  let coach = null, coachT = 0;
+  const coachShow = () => { const st = coach.steps[coach.i]; coachPanel.userData.redraw({ title: st.title, text: st.text, n: coach.i + 1, total: coach.steps.length, done: !!st.final }); coachPanel.visible = true; coachPanel.scale.setScalar(0.6); coachT = 0; };
+  const coachNotify = (n) => {
+    if (!coach || !s) return;
+    const st = coach.steps[coach.i];
+    if (st.final) return;
+    let j = -1;
+    for (let k = coach.i; k < coach.steps.length - 1; k++) if (coach.steps[k].when(n)) { j = k; break; }     // (a step further on counts too: you got ahead)
+    if (j < 0) return;
+    coach.i = j + 1; env.sound.ui("pick", 0.7); coachShow();
+  };
+  const coachHint = () => { if (!coach || !s) return null; const id = coach.steps[coach.i].hint; if (!id) return null; const u = s.players[0].hand.find((x) => s.cards[x].id === id); return u ?? null; };
   let resultT = 0, ms = null;
   const resetMatchStats = () => { ms = { dealt: 0, taken: 0, biggest: 0, destroyedFoe: 0, destroyedMine: 0, summons: 0, spells: 0 }; };
   resetMatchStats();
@@ -811,7 +843,7 @@ export function createDuelScene(env) {
         if (ev.p === 1) recentAI = [];
         setStatus();
         showBanner(ev.p === 0 ? "YOUR TURN" : "OPPONENT'S TURN", ev.p === 0 ? UI.THEME.gold : UI.THEME.pink, 1.1, `TURN ${ev.turn}`);
-        turnOwner = ev.p; shockRing(new THREE.Vector3(0, 0.01, 0), ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.9, 1.0); kit.wash(ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.1, 2.2);
+        turnOwner = ev.p; if (coach) coachNotify({ type: "turn", p: ev.p, turn: ev.turn }); shockRing(new THREE.Vector3(0, 0.01, 0), ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.9, 1.0); kit.wash(ev.p === 0 ? 0xffcd50 : 0xff78dc, 0.1, 2.2);
         env.sound.synth(ev.p === 0 ? "turn" : "turnFoe", 0.8);
         await sleep(0.85); break;
       case "phase":
@@ -1047,6 +1079,7 @@ export function createDuelScene(env) {
   const ui = { sel: null, mode: null, popup: null, legal: [], viewer: null, moveMat: false };
   function submit(a) {
     if (!awaiting || !resolveHuman) return;
+    if (coach && s) coachNotify({ type: "action", a, id: a.uid != null ? s.cards[a.uid]?.id : null });
     const r = resolveHuman; resolveHuman = null; awaiting = false;
     ui.sel = null; ui.mode = null; ui.popup = null; closeViewer(); refreshUI();
     r(a);
@@ -1199,10 +1232,11 @@ export function createDuelScene(env) {
   }
 
   // what a card should glow like right now
-  let turnOwner = 0;
+  let turnOwner = 0, coachHintUid = null;
   let equipped = new Set();
   function glowFor(dc) {
     const g = glowBase(dc);
+    if (coachHintUid != null && dc.uid === coachHintUid) return [0xffd970, 0.85];             // the coach points at the card to tap
     return g[1] === 0 && equipped.has(dc.uid) ? [0xffd970, 0.3] : g;      // a monster with an Equip Card keeps a faint gold edge
   }
   function glowBase(dc) {
@@ -1218,6 +1252,7 @@ export function createDuelScene(env) {
   }
 
   function onCardPress(dc) {
+    if (coach) coachNotify({ type: "tap" });
     inspectCard(dc.uid);
     env.sound.ui("click", 0.5);
     const picking = awaiting && ui.mode && ["choice", "tribute", "target", "attack"].includes(ui.mode.kind);
@@ -1408,8 +1443,11 @@ export function createDuelScene(env) {
     self.stop(true);
     opts = o;
     if (!backMat) backMat = new THREE.MeshBasicMaterial({ map: env.getBackTexture(), alphaMap: mask, alphaTest: 0.5, toneMapped: false });
-    const first = o.first ?? (Math.random() < 0.5 ? 0 : 1);
+    const first = o.tutorial ? 0 : o.first ?? (Math.random() < 0.5 ? 0 : 1);
+    const tut = !!o.tutorial;
+    if (tut) { o = { ...o, deckCards: tutorialDecks(), first: 0, names: ["You", "Practice opponent"] }; opts = o; }
     s = createDuel({
+      shuffleDecks: !tut,
       decks: [o.deckCards[0], o.deckCards[1]],
       extraDecks: [o.extraCards?.[0] || [], o.extraCards?.[1] || []],
       seed: o.seed ?? (Math.random() * 1e9) | 0,
@@ -1429,6 +1467,7 @@ export function createDuelScene(env) {
     retarget(); snapAll();
     lp.forEach((l, i) => { l.shown = l.target = l.ghost = l.max = s.players[i].lp; l.mesh.scale.setScalar(1); });
     resetMatchStats(); resultPanel.visible = false;
+    coach = tut ? { steps: TUTORIAL_STEPS, i: 0 } : null; if (coach) coachShow(); else coachPanel.visible = false;
     lp[0].name = "You"; lp[1].name = "Opponent";
     redrawLP(0); redrawLP(1);
     root.visible = true; self.active = true; self.over = false;
@@ -1456,7 +1495,7 @@ export function createDuelScene(env) {
     for (const f of faces.values()) { f.mats.clear(); }
     kit.clear(); holding = false; skipHold = false; lastShow = null; lastSource = "";
     s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.popup = null; cardPop.visible = false; cardPop.scale.setScalar(0.01); ui.moveMat = false; matHit.visible = false; inspUid = null;
-    banner.visible = false; showGroup.visible = false; resultPanel.visible = false;
+    banner.visible = false; showGroup.visible = false; resultPanel.visible = false; coachPanel.visible = false; coach = null;
     if (!keepActive) { self.active = false; root.visible = false; env.sound.stopMusic(); }
   };
 
@@ -1507,6 +1546,8 @@ export function createDuelScene(env) {
       const pt = pointerPoint(drag.p);
       if (pt) { root.position.x = pt.x + drag.off.x; root.position.z = pt.z + drag.off.z; if (!drag.keepY) root.position.y = pt.y + drag.off.y; }
     }
+    coachHintUid = coachHint();
+    if (coachPanel.visible) { coachT += dt; const k = Math.min(1, coachT / 0.35); coachPanel.scale.setScalar(0.6 + 0.4 * (1 - Math.pow(1 - k, 3))); }
     // cards
     const t = time;
     equipped = new Set(); if (s) for (const p of [0, 1]) for (const u of s.players[p].sz) { const q = u != null && s.cards[u]; if (q && q.faceUp && q.equippedTo != null) equipped.add(q.equippedTo); }
@@ -1639,7 +1680,7 @@ export function createDuelScene(env) {
       view = viewFromEngine(); retarget(); Object.assign(dc.cur, dc.tgt); refreshUI();
       return uid;
     },
-    resultShown: () => resultPanel.visible, hitFlash, hitState: () => ({ k: hitK, vis: hitFx.visible, pos: hitFx.position.toArray(), op: hitMat.opacity }),
+    coachStep: () => (coach ? coach.i : -1), resultShown: () => resultPanel.visible, hitFlash, hitState: () => ({ k: hitK, vis: hitFx.visible, pos: hitFx.position.toArray(), op: hitMat.opacity }),
     clearField(player) { for (const u of [...s.players[player].mz]) if (u != null) testing.toGy(s, u); view = viewFromEngine(); retarget(); refreshUI(); },
     clearHand(player) { testing.clearHand(s, player); view = viewFromEngine(); retarget(); refreshUI(); },
     settle() { testing.settle(s); view = viewFromEngine(); retarget(); refreshUI(); },

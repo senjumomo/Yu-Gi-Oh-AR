@@ -477,6 +477,36 @@ await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "mz", hbU, "Hungry Bu
 ok((await locOf(skU)) === "gy", "U. tapping the Tribute completes the Ritual Summon");
 ok((await h.hook(() => __packvr.duel.drift)) === 0, "U. the scene did not drift from the engine");
 
+// V. The guided practice duel: the coach follows what you do (read a card, Spell, Summon, Set a Trap, End Turn, the AI's turn)
+await startDuel({ tutorial: "1" });
+await waitAsk("the practice duel's first turn");
+const coachStep = () => h.hook(() => __packvr.duel.debug.coachStep());
+const inHand = (id) => h.hook((i) => { const d = __packvr.duel.debug; return d.s.players[0].hand.find((u) => d.s.cards[u].id === i) ?? null; }, id);
+const pressContinue = async () => { for (let i = 0; i < 40; i++) { if (await h.hook(() => __packvr.duel.debug.holding)) { await clickBtn("Continue"); return; } await h.sleep(150); } };
+ok((await coachStep()) === 0 && (await h.hook(() => __packvr.duel.debug.s.players[0].hand.length)) === 5, "V. the practice duel starts at step 1 with the fixed five-card hand");
+await h.sleep(500);
+await clickCard(await inHand("celtic_guardian"));
+await h.wait(() => __packvr.duel.debug.coachStep() >= 1, null, "the coach to notice the tap", 20000);
+ok(true, "V. tapping a card moves the coach on");
+await clickCard(await inHand("pot_of_greed")); await clickBtn("Activate"); await pressContinue();
+await h.wait(() => __packvr.duel.debug.coachStep() >= 2, null, "the coach to notice the Spell", 30000);
+await h.wait(() => __packvr.duel.debug.pending().awaiting && !__packvr.duel.debug.holding, null, "your turn again", 30000);
+await clickCard(await inHand("celtic_guardian")); await clickBtn("Summon");
+await h.wait(() => __packvr.duel.debug.coachStep() >= 3, null, "the coach to notice the Summon", 30000);
+await h.wait(() => __packvr.duel.debug.pending().awaiting && !__packvr.duel.debug.holding, null, "your turn again", 30000);
+await clickCard(await inHand("mirror_force")); await clickBtn("Set");
+await h.wait(() => __packvr.duel.debug.coachStep() >= 4, null, "the coach to notice the Set Trap", 30000);
+await h.wait(() => __packvr.duel.debug.pending().awaiting && !__packvr.duel.debug.holding, null, "your turn again", 30000);
+await clickBtn("End Turn");
+await h.wait(() => __packvr.duel.debug.coachStep() >= 5, null, "the coach to notice End Turn", 30000);
+ok(true, "V. Spell, Summon, Set and End Turn each move the coach on");
+for (let i = 0; i < 400 && (await coachStep()) < 6; i++) {        // (the AI may attack into your Set Mirror Force: that is a question for you; just pass)
+  if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue");
+  else if (await h.hook(() => __packvr.duel.debug.pending().awaiting && !!__packvr.duel.debug.s.prio)) await clickBtn("Pass");
+  await h.sleep(300);
+}
+ok((await coachStep()) >= 6, "V. after the opponent's turn the coach moves to the Tribute Summon step");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

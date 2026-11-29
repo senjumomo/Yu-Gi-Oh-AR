@@ -81,6 +81,8 @@
   .bFilters .pills { margin-top: 7px; }
   .setBar { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.10); overflow: hidden; margin-top: 7px; }
   .setBar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--gold), #ff78dc); }
+  .tutorialOpt { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(125,255,196,0.35); background: rgba(125,255,196,0.07); font-size: 13.5px; color: #d8f5e8; cursor: pointer; }
+  .tutorialOpt input { margin-top: 3px; accent-color: #7dffc4; }
   .selRow { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; margin-top: 2px; }
   .selBox { display: flex; align-items: center; gap: 8px; color: #9a97b8; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; flex: 1 1 200px; }
   .selBox select { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 600; padding: 8px 10px; }
@@ -124,24 +126,25 @@
 </style>
 <script type="importmap">{ "imports": {
     "three": "./vendor/three.module.js",
-    "./gen/holo_shaders.js": "./gen/holo_shaders.js?v=b7ea9263",
-    "./js/art.js": "./js/art.js?v=b7ea9263",
-    "./js/decklib.js": "./js/decklib.js?v=b7ea9263",
-    "./js/deckui.js": "./js/deckui.js?v=b7ea9263",
-    "./js/duel_ai.js": "./js/duel_ai.js?v=b7ea9263",
-    "./js/duel_art.js": "./js/duel_art.js?v=b7ea9263",
-    "./js/duel_cardfx.js": "./js/duel_cardfx.js?v=b7ea9263",
-    "./js/duel_cards.js": "./js/duel_cards.js?v=b7ea9263",
-    "./js/duel_engine.js": "./js/duel_engine.js?v=b7ea9263",
-    "./js/duel_fx.js": "./js/duel_fx.js?v=b7ea9263",
-    "./js/duel_fxkit.js": "./js/duel_fxkit.js?v=b7ea9263",
-    "./js/duel_scene.js": "./js/duel_scene.js?v=b7ea9263",
-    "./js/fx.js": "./js/fx.js?v=b7ea9263",
-    "./js/main.js": "./js/main.js?v=b7ea9263",
-    "./js/packs.js": "./js/packs.js?v=b7ea9263",
-    "./js/shaders.js": "./js/shaders.js?v=b7ea9263",
-    "./js/sound.js": "./js/sound.js?v=b7ea9263",
-    "./js/ui.js": "./js/ui.js?v=b7ea9263"
+    "./gen/holo_shaders.js": "./gen/holo_shaders.js?v=3666572c",
+    "./js/art.js": "./js/art.js?v=3666572c",
+    "./js/decklib.js": "./js/decklib.js?v=3666572c",
+    "./js/deckui.js": "./js/deckui.js?v=3666572c",
+    "./js/duel_ai.js": "./js/duel_ai.js?v=3666572c",
+    "./js/duel_art.js": "./js/duel_art.js?v=3666572c",
+    "./js/duel_cardfx.js": "./js/duel_cardfx.js?v=3666572c",
+    "./js/duel_cards.js": "./js/duel_cards.js?v=3666572c",
+    "./js/duel_engine.js": "./js/duel_engine.js?v=3666572c",
+    "./js/duel_fx.js": "./js/duel_fx.js?v=3666572c",
+    "./js/duel_fxkit.js": "./js/duel_fxkit.js?v=3666572c",
+    "./js/duel_scene.js": "./js/duel_scene.js?v=3666572c",
+    "./js/duel_tutorial.js": "./js/duel_tutorial.js?v=3666572c",
+    "./js/fx.js": "./js/fx.js?v=3666572c",
+    "./js/main.js": "./js/main.js?v=3666572c",
+    "./js/packs.js": "./js/packs.js?v=3666572c",
+    "./js/shaders.js": "./js/shaders.js?v=3666572c",
+    "./js/sound.js": "./js/sound.js?v=3666572c",
+    "./js/ui.js": "./js/ui.js?v=3666572c"
   } }</script>
 </head>
 <body>
@@ -173,6 +176,7 @@
       <div id="deckRail" class="rail" role="listbox" aria-label="Your deck"></div>
       <div class="deckHead"><h2>Opponent plays</h2></div>
       <div id="oppPills" class="pills"></div>
+      <label class="tutorialOpt"><input type="checkbox" id="tutorialChk"> <span><b>New to Yu-Gi-Oh!?</b> Play a guided practice duel (a fixed hand and a coach that teaches summoning, Spells, Traps and attacking).</span></label>
     </div>
     <div class="row">
       <button id="enterAR" class="primary" disabled>Enter AR</button>
@@ -229,6 +233,6 @@
   <div id="ioNote" style="font-size:13.5px;color:#c4c4dc;min-height:18px"></div>
   <div class="row"><button id="ioGo" class="primary" type="button">OK</button><button id="ioCancel" class="secondary" type="button">Close</button></div>
 </div></div>
-<script type="module" src="./js/main.js?v=b7ea9263"></script>
+<script type="module" src="./js/main.js?v=3666572c"></script>
 </body>
 </html>

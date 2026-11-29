@@ -1249,7 +1249,8 @@ function startDuel() {
   const fallback = [STARTER_DECKS.dragons_and_warriors.cards, STARTER_DECKS.spellcasters_and_fiends.cards];
   const mineCards = mine ? mine.cards : fallback[0], theirCards = theirs ? theirs.cards : fallback[1];
   const seed = params.get("seed");
-  duel.start({ deckCards: [mineCards, theirCards], names: [mine?.name, theirs?.name], auto: params.has("autoduel"), seed: seed ? +seed : undefined, first: params.has("first") ? +params.get("first") : undefined });
+  const tutorial = params.has("tutorial") || !!$("tutorialChk")?.checked;
+  duel.start({ tutorial, deckCards: [mineCards, theirCards], names: [mine?.name, theirs?.name], auto: params.has("autoduel"), seed: seed ? +seed : undefined, first: params.has("first") ? +params.get("first") : undefined });
 }
 
 function showMenu(show) { $("menu").style.display = show ? "flex" : "none"; }
