@@ -18,6 +18,8 @@ import { createDuel, legalActions, apply, testing, atk as atkOf, dfn as dfnOf } 
 import { chooseAction } from "./duel_ai.js";
 import { CARDS } from "./duel_cards.js";
 import { CARD, MAT, zoneXZ, drawMat, drawCardFace } from "./duel_art.js";
+import { createFxKit } from "./duel_fxkit.js";
+import { createCardFx } from "./duel_cardfx.js";
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const smooth = (cur, target, dt, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
@@ -43,11 +45,32 @@ function drawLP(ctx, w, h, st) {
   ctx.shadowColor = col; ctx.shadowBlur = low ? 10 : 6; ctx.fillStyle = low ? UI.THEME.red : UI.THEME.text;
   ctx.fillText(String(Math.round(st.lp)), w - 12, 38); ctx.shadowBlur = 0;
   const N = 20, bx = 19, bw = w - 31, seg = bw / N, fill = clamp01(st.lp / st.max) * N;      // a segmented bar
+  const ghost = clamp01((st.ghost ?? st.lp) / st.max) * N;                                    // the part you just lost drains out slowly in white
   for (let i = 0; i < N; i++) {
     const on = i + 1 <= Math.ceil(fill - 0.001), part = on && i + 1 > fill ? fill - i : 1;
-    ctx.fillStyle = on ? col : "rgba(255,255,255,0.12)";
+    const trail = !on && i + 1 <= Math.ceil(ghost - 0.001);
+    ctx.fillStyle = on ? col : trail ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.12)";
     ctx.beginPath(); ctx.roundRect(bx + i * seg + 0.8, h - 15, Math.max(1, (seg - 1.6) * (on ? part : 1)), 5, 1.5); ctx.fill();
   }
+}
+function drawResult(ctx, w, h, st) {
+  if (!st.title) return;
+  const col = st.color;
+  ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 16;
+  UI.glass(ctx, 0, 0, w, h, { r: 14, alpha: 0.95, tint: col, edge: 1.6 });
+  ctx.restore();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.letterSpacing = "6px"; UI.fit(ctx, st.title, w - 40, 34, 16, "800");
+  ctx.shadowColor = col; ctx.shadowBlur = 18; ctx.fillStyle = col; ctx.fillText(st.title, w / 2, 36);
+  ctx.shadowBlur = 5; ctx.fillStyle = "#fff"; ctx.globalAlpha = 0.9; ctx.fillText(st.title, w / 2, 36); ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.letterSpacing = "0px";
+  ctx.font = `600 11px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(st.sub || "", w / 2, 62);
+  ctx.fillStyle = "rgba(255,255,255,0.16)"; ctx.fillRect(24, 76, w - 48, 1);
+  const cols = 2, cw = (w - 48) / cols, rowH = 31;
+  (st.rows || []).forEach(([label, value], i) => {
+    const x = 24 + (i % cols) * cw, y = 94 + Math.floor(i / cols) * rowH;
+    ctx.textAlign = "left"; ctx.font = `700 9px ${UI.FONT}`; ctx.letterSpacing = "1.4px"; ctx.fillStyle = UI.THEME.dim; ctx.fillText(label.toUpperCase(), x, y);
+    ctx.letterSpacing = "0px"; ctx.font = `800 17px ${UI.FONT}`; ctx.fillStyle = UI.THEME.text; ctx.fillText(String(value), x, y + 15);
+  });
 }
 function drawStatus(ctx, w, h, st) {
   if (!st.phase) return;
@@ -395,14 +418,22 @@ export function createDuelScene(env) {
   const banner = UI.makePanel(0.5, 0.075, UI.drawBanner, { order: 58 });
   banner.position.set(0, 0.2, 0.02); banner.rotation.x = -0.55; banner.visible = false;
   root.add(lpMine, lpOpp, status, prompt, banner);
+  // The result screen: what happened in the duel, shown over the mat when it ends.
+  const resultPanel = UI.makePanel(0.42, 0.235, drawResult, { order: 58 });
+  resultPanel.position.set(0, 0.17, 0.1); resultPanel.rotation.x = -0.8; resultPanel.visible = false;
+  root.add(resultPanel);
+  let resultT = 0, ms = null;
+  const resetMatchStats = () => { ms = { dealt: 0, taken: 0, biggest: 0, destroyedFoe: 0, destroyedMine: 0, summons: 0, spells: 0 }; };
+  resetMatchStats();
   let bannerT = 0;
+  function showResult(st) { resultPanel.userData.redraw(st); resultPanel.visible = true; resultPanel.scale.setScalar(0.4); resultT = 0; }
   function showBanner(text, color, dur = 1.1) { banner.userData.redraw({ text, color }); banner.visible = true; bannerT = dur; banner.material.opacity = 0; }
   let promptKey = "";
   function setPrompt(main, sub = "") {
     const k = main + "|" + sub;
     if (k !== promptKey) { promptKey = k; prompt.userData.redraw({ main, sub }); }
   }
-  function redrawLP(i) { const l = lp[i]; l.mesh.userData.redraw({ name: l.name, lp: l.shown, max: l.max, color: l.color, active: s && s.turnPlayer === i }); }
+  function redrawLP(i) { const l = lp[i]; l.mesh.userData.redraw({ name: l.name, lp: l.shown, ghost: l.ghost ?? l.shown, max: l.max, color: l.color, active: s && s.turnPlayer === i }); }
   function setStatus() {
     if (!s) return;
     status.userData.redraw({ phase: s.phase, turn: s.turn, mine: s.turnPlayer === 0 });
@@ -747,6 +778,19 @@ export function createDuelScene(env) {
   const cardPos = (dc) => new THREE.Vector3(dc.cur.x, dc.cur.y + 0.012, dc.cur.z);
   const zonePos = (owner, kind, i) => { const { x, z } = zoneXZ(owner, kind, i); return new THREE.Vector3(x, 0.012, z); };
   const sfx = (name, vol = 0.8, rate = 1) => env.sound.play(name, vol, rate);
+  // Signature looks for famous cards, attack styles and the card shatter (js/duel_fxkit.js, js/duel_cardfx.js)
+  const kit = createFxKit({ root, camera: env.camera, CARD, plainTex });
+  const lastTargets = new Map();
+  let lastAttackUid = null, lastSummonUid = null;
+  const zv = (owner, kind, i = 0) => { const { x, z } = zoneXZ(owner, kind, i); return new THREE.Vector3(x, 0.02, z); };
+  const cardFx = createCardFx({
+    kit, flash, burst, ring: shockRing, slash, sleep, sfx, env, cardPos, zonePos,
+    field: (p, kind) => [...dcs.values()].filter((d) => d.v.loc === kind && d.v.ctrl === p),
+    handPos: (p) => new THREE.Vector3(0, 0.07, p === 0 ? 0.4 : -0.35), deckPos: (p) => zv(p, "deck"), gyPos: (p) => zv(p, "gy"),
+    lpPos: (p) => new THREE.Vector3(p === 0 ? -0.278 : 0.278, 0.06, p === 0 ? 0.105 : -0.105),
+    targetOf: (u) => lastTargets.get(u), dc: (u) => dcs.get(u), lastAttacker: () => dcs.get(lastAttackUid), lastSummoned: () => dcs.get(lastSummonUid),
+  });
+  const safely = async (fn) => { try { await fn(); } catch (e) { if (e === STOPPED) throw e; console.warn("[fx]", (e && e.stack) || e); } };
 
   // --- playing the engine's events --------------------------------------------------------------------------------------
   const nm = (uid) => CARDS[s.cards[uid].id].name;
@@ -773,13 +817,14 @@ export function createDuelScene(env) {
         if (ev.phase === "battle") { showBanner("BATTLE PHASE", UI.THEME.red, 0.9); await sleep(0.55); } else await sleep(0.04);
         break;
       case "draw": {
-        vMove(ev.uid, "hand", -1, { faceUp: false }); retarget();
+        vMove(ev.uid, "hand", -1, { faceUp: false }); retarget(); dcs.get(ev.uid).boost = 0.07;
         env.sound.ui("hover", 0.5);
         await sleep(0.2); break;
       }
       case "summon": {
         for (const t of ev.tributes || []) { /* tributes already left via toGy */ }
         vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos, ctrl: ev.p }); retarget();
+        lastSummonUid = ev.uid; if (ev.p === 0) ms.summons++; { const d0 = dcs.get(ev.uid); d0.cur.scale *= 1.3; d0.boost = 0.09; }
         sfx("flip", 0.6, 0.8); env.sound.ui("place");
         say(`${ev.p === 0 ? "You summon" : "Opponent summons"} ${dcs.get(ev.uid).def.name}`, ev.p);
         await sleep(0.28);
@@ -831,10 +876,10 @@ export function createDuelScene(env) {
         await sleep(0.45); break;
       }
       case "changePos": {
-        const dc = dcs.get(ev.uid); dc.v.pos = ev.pos; retarget(); sfx("flip", 0.4, 1.3); await sleep(0.4); break;
+        const dc = dcs.get(ev.uid); dc.v.pos = ev.pos; retarget(); dc.boost = 0.04; dc.cur.scale *= 1.08; shockRing(cardPos(dc), 0xcfd8ff, 0.16, 0.4); sfx("flip", 0.4, 1.3); await sleep(0.4); break;
       }
       case "activate": {
-        const dc = dcs.get(ev.uid);
+        const dc = dcs.get(ev.uid); lastTargets.set(ev.uid, ev.target);
         if (dc.v.loc === "hand") vMove(ev.uid, "sz", ev.zone, { faceUp: true, ctrl: ev.p }); else Object.assign(dc.v, { faceUp: true });
         retarget();
         sfx("shimmer", 0.5, 1.2);
@@ -846,10 +891,11 @@ export function createDuelScene(env) {
       case "resolve": {
         const dc = dcs.get(ev.uid);
         flash(cardPos(dc), 0xffffff, 0.22, 0.5); sfx("twinkle", 0.35, 1.1);
-        await sleep(0.3); break;
+        if (cardFx.has(dc.def.id)) await safely(() => cardFx.SPELLS[dc.def.id](dc, ev)); else await sleep(0.3);
+        break;
       }
       case "attack": {
-        const a = dcs.get(ev.uid);
+        const a = dcs.get(ev.uid); lastAttackUid = ev.uid;
         const t = ev.target != null ? cardPos(dcs.get(ev.target)) : zonePos(1 - a.v.ctrl, "mz", 2).setZ(a.v.ctrl === 0 ? -0.12 : 0.12);
         a.aim = true; a.glowColor.set(0xff6070); a.glowT = 1;
         a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.12); a.offT.y += 0.03;
@@ -865,7 +911,7 @@ export function createDuelScene(env) {
         a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.85); a.offT.y += 0.02;
         sfx("whoosh", 0.7, 1.4);
         await sleep(0.2);
-        slash(from, t, attrColor(a.def), 0.32); shockRing(t, 0xff9060, 0.2, 0.4);
+        safely(() => cardFx.attack(a, from, t)); shockRing(t, 0xff9060, 0.2, 0.4);
         flash(t, 0xff9060, 0.22, 0.5); burst(t, { count: 30, color: 0xffa070, speed: 0.3 }); sfx("rip", 0.45, 1.6); env.pulse(0.6, 60);
         await sleep(0.12);
         a.offT.set(0, 0, 0); a.aim = false; a.glowT = 0;
@@ -887,9 +933,11 @@ export function createDuelScene(env) {
         if (ev.reason === "battle" || ev.reason === "destroy" || ev.reason === "noZone") {
           const at = cardPos(dc);
           say(`${dc.def.name} is destroyed`);
+          if (dc.v.ctrl === 0) ms.destroyedMine++; else ms.destroyedFoe++;
           flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); shockRing(at, 0xff6030, 0.26, 0.5);
           burst(at, { count: 18, color: attrColor(dc.def), speed: 0.5, size: 0.006, life: 0.7 }); sfx("rip", 0.5, 1.2);
           if (dc.v.faceUp === false) { dc.v.faceUp = true; retarget(); await sleep(0.2); }
+          if ((dc.v.loc === "mz" || dc.v.loc === "sz") && kit.shatter(dc)) dc.hideT = 0.45;
           await sleep(0.2);
         }
         vMove(ev.uid, "gy"); retarget();
@@ -897,6 +945,7 @@ export function createDuelScene(env) {
       }
       case "damage": case "heal": {
         const i = ev.p, l = lp[i];
+        if (ev.t === "damage") { if (i === 1) { ms.dealt += ev.amount; ms.biggest = Math.max(ms.biggest, ev.amount); } else ms.taken += ev.amount; }
         l.target = ev.lp;
         const at = new THREE.Vector3(i === 0 ? -0.278 : 0.278, 0.06, i === 0 ? 0.105 : -0.105);
         popup((ev.t === "damage" ? "-" : "+") + ev.amount, at, ev.t === "damage" ? UI.THEME.red : UI.THEME.mint);
@@ -921,6 +970,7 @@ export function createDuelScene(env) {
       case "equip": {
         const t = dcs.get(ev.target), at = cardPos(t);
         flash(at, 0xffd970, 0.2, 0.6); burst(at, { count: 24, color: 0xffd970, speed: 0.25 }); sfx("twinkle", 0.5, 1.5); env.sound.ui("pick", 0.6);
+        kit.ribbon(cardPos(dcs.get(ev.uid)), at, { color: 0xffd970, width: 0.022, dur: 0.7, grow: 0.2 }); shockRing(at, 0xffd970, 0.22, 0.6);
         say(`${dcs.get(ev.uid).def.name} equipped to ${t.def.name}`);
         await sleep(0.6); break;
       }
@@ -1141,7 +1191,12 @@ export function createDuelScene(env) {
   }
 
   // what a card should glow like right now
+  let equipped = new Set();
   function glowFor(dc) {
+    const g = glowBase(dc);
+    return g[1] === 0 && equipped.has(dc.uid) ? [0xffd970, 0.3] : g;      // a monster with an Equip Card keeps a faint gold edge
+  }
+  function glowBase(dc) {
     const o = dc.uid;
     if (ui.mode?.kind === "choice") return ui.mode.options.includes(o) ? [0xffd970, 1] : [0, 0];
     if (ui.mode?.kind === "tribute") return ui.mode.chosen.includes(o) ? [0xffd970, 1] : ui.mode.options.includes(o) ? [0x78c8ff, 0.8] : [0, 0];
@@ -1296,7 +1351,10 @@ export function createDuelScene(env) {
   async function finish() {
     const mine = s.winner === 0, draw = s.winner === -1;
     awaiting = false; self.humanTurnPrompt = true;
-    showBanner(draw ? "DRAW" : mine ? "VICTORY" : "DEFEAT", draw ? UI.THEME.blue : mine ? UI.THEME.gold : UI.THEME.red, 99);
+    banner.visible = false;
+    const why = s.winReason === "deckout" ? "A deck ran out of cards" : s.winReason === "exodia" ? "All five pieces of Exodia" : s.winReason === "lp" || !s.winReason ? (mine ? "Their Life Points reached 0" : draw ? "Both Life Points reached 0" : "Your Life Points reached 0") : "";
+    showResult({ title: draw ? "DRAW" : mine ? "VICTORY" : "DEFEAT", color: draw ? UI.THEME.blue : mine ? UI.THEME.gold : UI.THEME.red, sub: why,
+      rows: [["Turns", s.turn], ["Your Life Points", Math.max(0, s.players[0].lp)], ["Damage dealt", ms.dealt], ["Damage taken", ms.taken], ["Biggest hit", ms.biggest], ["Monsters you destroyed", ms.destroyedFoe], ["Monsters you lost", ms.destroyedMine], ["Monsters you summoned", ms.summons]] });
     const mid = new THREE.Vector3(0, 0.02, 0);
     if (mine) {
       burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win");
@@ -1360,7 +1418,8 @@ export function createDuelScene(env) {
       for (const u of (view.extra?.[p] || [])) Object.assign(dcs.get(u).v, { loc: "extra" });
     }
     retarget(); snapAll();
-    lp.forEach((l, i) => { l.shown = l.target = l.max = s.players[i].lp; });
+    lp.forEach((l, i) => { l.shown = l.target = l.ghost = l.max = s.players[i].lp; l.mesh.scale.setScalar(1); });
+    resetMatchStats(); resultPanel.visible = false;
     lp[0].name = "You"; lp[1].name = "Opponent";
     redrawLP(0); redrawLP(1);
     root.visible = true; self.active = true; self.over = false;
@@ -1385,9 +1444,9 @@ export function createDuelScene(env) {
     for (const p of Object.values(piles)) { root.remove(p.group, p.count); UI.disposeTree(p.group); UI.disposeTree(p.count); }
     for (const k of Object.keys(piles)) delete piles[k];
     for (const f of faces.values()) { f.mats.clear(); }
-    holding = false; skipHold = false; lastShow = null; lastSource = "";
+    kit.clear(); holding = false; skipHold = false; lastShow = null; lastSource = "";
     s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.popup = null; cardPop.visible = false; cardPop.scale.setScalar(0.01); ui.moveMat = false; matHit.visible = false; inspUid = null;
-    banner.visible = false; showGroup.visible = false;
+    banner.visible = false; showGroup.visible = false; resultPanel.visible = false;
     if (!keepActive) { self.active = false; root.visible = false; }
   };
 
@@ -1437,6 +1496,7 @@ export function createDuelScene(env) {
     }
     // cards
     const t = time;
+    equipped = new Set(); if (s) for (const p of [0, 1]) for (const u of s.players[p].sz) { const q = u != null && s.cards[u]; if (q && q.faceUp && q.equippedTo != null) equipped.add(q.equippedTo); }
     for (const dc of dcs.values()) {
       const c = dc.cur, g = dc.tgt;
       dc.hoverK = smooth(dc.hoverK, time - dc.hoverAt < 0.12 ? 1 : 0, dt, 14);
@@ -1449,7 +1509,9 @@ export function createDuelScene(env) {
       dc.off.lerp(dc.offT, 1 - Math.exp(-dt * 16));
       const moving = Math.hypot(c.x - g.x, c.z - g.z) + Math.abs(c.y - g.y) > 0.004 || Math.abs(c.flip - g.flip) > 0.05;
       const pileHidden = !moving && (dc.v.loc === "deck" || (dc.v.loc === "gy" && view.gy[dc.owner][view.gy[dc.owner].length - 1] !== dc.uid));
-      dc.group.visible = !pileHidden && dc.v.loc !== "banish";
+      if (dc.hideT > 0) dc.hideT -= dt;
+      dc.boost = (dc.boost || 0) * Math.exp(-dt * 5);
+      dc.group.visible = !pileHidden && dc.v.loc !== "banish" && !(dc.hideT > 0);
       // ATK / DEF plate on a face-up monster on the field
       const showStat = dc.group.visible && dc.v.loc === "mz" && dc.v.faceUp && s;
       if (showStat) {
@@ -1462,7 +1524,7 @@ export function createDuelScene(env) {
       } else if (dc.stat) dc.stat.visible = false;
       if (!dc.group.visible) continue;
       const dist = Math.hypot(c.x - g.x, c.z - g.z);
-      const lift = Math.min(0.07, dist * 0.35) + Math.abs(Math.sin(c.flip)) * CARD.w * 0.5;
+      const lift = Math.min(0.07, dist * 0.35) + Math.abs(Math.sin(c.flip)) * CARD.w * 0.5 + (dc.boost || 0);
       dc.group.position.set(c.x + dc.off.x, c.y + dc.off.y + lift, c.z + dc.off.z);
       dc.group.rotation.set(c.pitch, c.yaw, 0);
       dc.group.scale.setScalar(c.scale);
@@ -1478,12 +1540,23 @@ export function createDuelScene(env) {
     // LP counters count up/down
     for (let i = 0; i < 2; i++) {
       const l = lp[i];
+      let dirty = false;
       if (Math.abs(l.shown - l.target) > 0.5) {
-        const step = Math.max(40, Math.abs(l.target - l.shown) * 4) * dt;
+        const step = Math.max(90, Math.abs(l.target - l.shown) * 2.2) * dt;               // counts down over about a second
         l.shown += Math.sign(l.target - l.shown) * Math.min(step, Math.abs(l.target - l.shown));
-        redrawLP(i);
+        dirty = true;
       }
+      if ((l.ghost ?? l.shown) > l.shown + 0.5) { l.ghost = Math.max(l.shown, l.ghost - Math.max(120, (l.ghost - l.shown) * 0.8) * dt); dirty = true; }
+      else if (l.ghost !== l.shown) { l.ghost = l.shown; dirty = true; }
+      if (dirty) redrawLP(i);
+      const lowLP = s && l.target > 0 && l.target / l.max < 0.25 && !self.over;                 // a slow heartbeat on the plate when the Life Points are low
+      if (lowLP) {
+        const beat = Math.pow(Math.max(0, Math.sin(time * 6.2)), 3);
+        l.mesh.scale.setScalar(1 + 0.06 * beat);
+        if (i === 0 && Math.floor(time * 6.2 / Math.PI) !== l.lastBeat) { l.lastBeat = Math.floor(time * 6.2 / Math.PI); if (l.lastBeat % 2 === 0) env.sound.ui("hit", 0.16); }
+      } else if (l.mesh.scale.x !== 1) l.mesh.scale.setScalar(1);
     }
+    if (resultPanel.visible) { resultT += dt; const k = Math.min(1, resultT / 0.45), e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); resultPanel.scale.setScalar(0.4 + 0.6 * Math.max(0, e)); }
     // banner, showcase, inspector
     if (banner.visible) {
       bannerT -= dt;
@@ -1507,7 +1580,7 @@ export function createDuelScene(env) {
     for (const dc of dcs.values()) if (dc.group.visible && time - dc.hoverAt < 0.12 && dc.hoverAt > best) { best = dc.hoverAt; hov = dc.uid; }
     for (const vc of viewerCards) if (time - vc.owner.hoverAt < 0.12 && vc.owner.hoverAt > best) { best = vc.owner.hoverAt; hov = vc.owner.uid; }
     if (hov != null && hov === dwell.uid) { dwell.t += dt; if (dwell.t > 0.4 && inspUid !== hov) inspectCard(hov); } else { dwell.uid = hov; dwell.t = 0; }
-    updateFx(dt);
+    updateFx(dt); kit.update(dt);
     updateAmbient(dt, time); updateHit(dt);
   };
   function updateAmbient(dt, time) {
@@ -1536,7 +1609,7 @@ export function createDuelScene(env) {
   }
   const dwell = { uid: null, t: 0 };
 
-  self.dispose = () => { self.stop(); hitFx.parent?.remove(hitFx); hitMat.dispose(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); ringTex.dispose(); };
+  self.dispose = () => { self.stop(); kit.destroy(); hitFx.parent?.remove(hitFx); hitMat.dispose(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); ringTex.dispose(); };
 
   // for tests
   self.debug = {
@@ -1550,7 +1623,7 @@ export function createDuelScene(env) {
       view = viewFromEngine(); retarget(); Object.assign(dc.cur, dc.tgt); refreshUI();
       return uid;
     },
-    hitFlash, hitState: () => ({ k: hitK, vis: hitFx.visible, pos: hitFx.position.toArray(), op: hitMat.opacity }),
+    resultShown: () => resultPanel.visible, hitFlash, hitState: () => ({ k: hitK, vis: hitFx.visible, pos: hitFx.position.toArray(), op: hitMat.opacity }),
     clearField(player) { for (const u of [...s.players[player].mz]) if (u != null) testing.toGy(s, u); view = viewFromEngine(); retarget(); refreshUI(); },
     clearHand(player) { testing.clearHand(s, player); view = viewFromEngine(); retarget(); refreshUI(); },
     settle() { testing.settle(s); view = viewFromEngine(); retarget(); refreshUI(); },

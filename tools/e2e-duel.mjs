@@ -496,6 +496,7 @@ const end = await h.hook(() => ({ drift: __packvr.duel.drift, winner: __packvr.d
 await h.sleep(800); await h.shot("3-end");
 console.log("AI vs AI:", JSON.stringify(end));
 ok(end.winner != null && end.drift === 0 && !end.err, "a whole duel plays out in the scene with no drift and no error");
+ok(await h.hook(() => __packvr.duel.debug.resultShown()), "the result screen (Victory / Defeat with the duel's numbers) is shown when the duel ends");
 
 const errors = [...new Set(h.errors)].filter((e) => !/GL Driver|Failed to load resource/.test(e));
 ok(errors.length === 0, "no console errors" + (errors.length ? ": " + errors.slice(0, 5).join(" | ") : ""));
