@@ -11,6 +11,7 @@ export function chooseAction(s) {
   const me = s.players[p], opp = s.players[1 - p];
   const pick = (pred) => acts.find(pred);
 
+  if (s.choice) return chooseChoice(s, p, acts);
   if (s.discarding) {
     // throw away the weakest card
     const worst = [...acts].sort((a, b) => cardValue(s, a.uid) - cardValue(s, b.uid))[0];
@@ -33,7 +34,21 @@ export function chooseAction(s) {
       if (id === 'heavy_storm' && spellTraps(s, 1 - p).length > spellTraps(s, p).length) return a;
       if (id === 'dian_keto' && me.lp <= 6500) return a;
       if (id === 'hinotama' && (opp.lp <= 2500 || me.hand.length > 6)) return a;
+      if (id === 'graceful_charity' && me.hand.length <= 6) return a;
+      if (id === 'card_destruction' && me.hand.length <= 2 && opp.hand.length >= 3) return a;
     }
+    // Take the opponent's strongest monster when it outclasses ours (and then attack with it: it stays until the End Phase)
+    if (s.phase === 'main1' && s.turn > 1) {
+      const coh = acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'change_of_heart');
+      const myBest = myMons.reduce((m, c) => Math.max(m, c.pos === 'atk' ? atk(c) : 0), 0);
+      if (coh.length) {
+        const best = coh.sort((a, b) => seenAtk(s.cards[b.target]) - seenAtk(s.cards[a.target]))[0];
+        if (seenAtk(s.cards[best.target]) > myBest) return best;
+      }
+    }
+    // Equip the strongest monster it can
+    const eq = acts.filter((x) => x.type === 'activate' && /^(legendary_sword|dragon_treasure)$/.test(nameOf(s, x.uid)));
+    if (eq.length) return eq.sort((a, b) => atk(s.cards[b.target]) - atk(s.cards[a.target]))[0];
     const reborn = acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'monster_reborn');
     if (reborn.length) {
       const best = reborn.sort((a, b) => atk(s.cards[b.target]) - atk(s.cards[a.target]))[0];
@@ -73,6 +88,12 @@ export function chooseAction(s) {
     const spellSet = pick((x) => x.type === 'setST' && def(s.cards[x.uid]).kind === 'spell' && s.players[p].hand.length > 5);
     if (spellSet) return spellSet;
 
+    // After fighting, pull weak monsters back into Defense Position when the opponent's attackers would beat them
+    if (s.phase === 'main2') {
+      const threat = oppUp.reduce((m, c) => Math.max(m, c.pos === 'atk' ? atk(c) : 0), 0);
+      const guard = acts.find((x) => x.type === 'changePos' && s.cards[x.uid].pos === 'atk' && atk(s.cards[x.uid]) < threat && dfn(s.cards[x.uid]) >= atk(s.cards[x.uid]) - 200);
+      if (guard) return guard;
+    }
     if (s.phase === 'main1') { const b = pick((x) => x.type === 'toBattle'); if (b) return b; }
     return pick((x) => x.type === 'endTurn');
   }
@@ -101,7 +122,8 @@ export function chooseAction(s) {
 function cardValue(s, uid) {
   const c = s.cards[uid], d = def(c);
   if (d.kind === 'monster') return d.atk / 1000;
-  const keep = { pot_of_greed: 5, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, heavy_storm: 3 };
+  const keep = { pot_of_greed: 5, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, bottomless_trap_hole: 3, heavy_storm: 3,
+    change_of_heart: 5, graceful_charity: 4, legendary_sword: 1.5, dragon_treasure: 1.5 };
   return keep[c.id] || 2;
 }
 
@@ -120,7 +142,22 @@ function chooseResponse(s, p, acts) {
       if (id === 'magic_cylinder' && power >= 1200) return a;
       if (id === 'negate_attack' && (power >= 1800 || me.lp <= power + 1000)) return a;
     }
-    if (trig && trig.kind === 'summoned' && !s.chain.length && id === 'trap_hole') return a;
+    if (trig && trig.kind === 'summoned' && !s.chain.length && (id === 'trap_hole' || id === 'bottomless_trap_hole')) return a;
   }
   return pass;
+}
+
+/** ATK as the opponent can know it: a face-down monster is a guess. */
+const seenAtk = (c) => (c.faceUp ? atk(c) : 1500);
+
+/** A decision in the middle of an effect: which card to discard, search for, or target. */
+function chooseChoice(s, p, acts) {
+  const ch = s.choice;
+  const by = (score) => [...acts].sort((a, b) => score(s.cards[b.uid]) - score(s.cards[a.uid]))[0];
+  if (ch.kind === 'hand') return by((c) => -cardValue(s, c.uid));                         // discard the least useful
+  if (ch.kind === 'deck') return by((c) => def(c).atk - (def(c).level > 4 ? 900 : 0));     // search for the best monster we can summon
+  // a trigger's target: Man-Eater Bug / Hane-Hane. Go for their strongest monster; if there is only ours, our weakest.
+  const theirs = acts.filter((a) => s.cards[a.uid].ctrl !== p);
+  if (theirs.length) return [...theirs].sort((a, b) => seenAtk(s.cards[b.uid]) - seenAtk(s.cards[a.uid]))[0];
+  return [...acts].sort((a, b) => atk(s.cards[a.uid]) - atk(s.cards[b.uid]))[0];
 }

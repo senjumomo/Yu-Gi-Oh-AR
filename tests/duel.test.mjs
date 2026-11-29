@@ -370,6 +370,229 @@ test('reaching 0 LP wins; illegal actions are refused', () => {
   assert.ok(apply(s, { type: 'endTurn' }).error);
 });
 
+// ---- effect monsters, equips, choices, control ---------------------------------------------------------------------------
+const choose = (s, uid) => do1(s, { type: 'choose', uid });
+const canChoose = (s, uid) => has(s, (a) => a.type === 'choose' && a.uid === uid);
+
+test('Man-Eater Bug: Flip Summon lets you pick any monster to destroy', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const bug = testing.place(s, me, 'man_eater_bug', 'mz', { faceUp: false, pos: 'def', setTurn: 0, summonTurn: 0 });
+  const ox = testing.place(s, op, 'battle_ox', 'mz', { faceUp: true });
+  do1(s, act(s, (a) => a.type === 'flipSummon' && a.uid === bug));
+  assert.ok(s.choice, 'a decision is pending'); assert.equal(s.choice.player, me); assert.equal(s.waiting, me);
+  assert.deepEqual([...s.choice.options].sort(), [bug, ox].sort(), 'any monster on the field, even itself');
+  assert.ok(legalActions(s).every((a) => a.type === 'choose'));
+  choose(s, ox);
+  assert.equal(s.cards[ox].loc, 'gy'); assert.equal(s.cards[bug].loc, 'mz');
+  assert.equal(s.choice, null); assert.equal(s.waiting, me);
+});
+
+test('a Flip effect still happens when the monster is flipped by an attack and destroyed (and its owner chooses)', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const bug = testing.place(s, op, 'man_eater_bug', 'mz', { faceUp: false, pos: 'def', setTurn: 0 });
+  const ox = testing.place(s, me, 'battle_ox', 'mz', { faceUp: true });
+  do1(s, { type: 'toBattle' });
+  do1(s, act(s, (a) => a.type === 'attack' && a.uid === ox && a.target === bug));
+  assert.equal(s.cards[bug].loc, 'gy', 'destroyed in battle (1700 vs DEF 600)');
+  assert.equal(s.choice.player, op, 'the Bug\'s owner picks the target');
+  assert.deepEqual(s.choice.options, [ox]);
+  choose(s, ox);
+  assert.equal(s.cards[ox].loc, 'gy');
+  assert.equal(s.waiting, me);
+});
+
+test('Hane-Hane returns a monster to its owner\'s hand, taking its Equip Card along', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const hh = testing.place(s, me, 'hane_hane', 'mz', { faceUp: false, pos: 'def', setTurn: 0, summonTurn: 0 });
+  const dragon = testing.place(s, op, 'red_eyes_black_dragon', 'mz', { faceUp: true });
+  const dt = testing.place(s, op, 'dragon_treasure', 'sz', { faceUp: true });
+  s.cards[dt].equippedTo = dragon; s.cards[dt].eqAtk = 300; s.cards[dt].eqDef = 300; s.cards[dragon].atkMod = 300; s.cards[dragon].defMod = 300;
+  do1(s, act(s, (a) => a.type === 'flipSummon'));
+  choose(s, dragon);
+  assert.equal(s.cards[dragon].loc, 'hand'); assert.equal(s.cards[dragon].owner, op);
+  assert.equal(s.cards[dt].loc, 'gy', 'the Equip Card falls off');
+  assert.equal(s.cards[dragon].atkMod, 0);
+});
+
+test('Sangan searches a monster with 1500 or less ATK when sent to the Graveyard (and only those)', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const sangan = testing.place(s, op, 'sangan', 'mz', { faceUp: true });
+  const big = testing.place(s, op, 'blue_eyes_white_dragon', 'deck');
+  const small = testing.place(s, op, 'celtic_guardian', 'deck');
+  const raigeki = testing.place(s, me, 'raigeki', 'hand');
+  const before = s.players[op].hand.length;
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === raigeki));
+  assert.equal(s.cards[sangan].loc, 'gy');
+  assert.ok(s.choice, 'the owner is asked what to search'); assert.equal(s.choice.player, op); assert.equal(s.choice.kind, 'deck');
+  assert.ok(!s.choice.options.includes(big), 'Blue-Eyes (3000 ATK) is not allowed');
+  assert.ok(s.choice.options.includes(small));
+  assert.equal(s.waiting, op);
+  choose(s, small);
+  assert.equal(s.cards[small].loc, 'hand'); assert.equal(s.players[op].hand.length, before + 1);
+  assert.equal(s.waiting, me);
+});
+
+test('Witch of the Black Forest searches by DEF, and a Tribute also counts as "sent to the Graveyard"', () => {
+  const s = board();
+  const me = s.turnPlayer;
+  const witch = testing.place(s, me, 'witch_of_the_black_forest', 'mz', { faceUp: true, summonTurn: 0 });
+  const wall = testing.place(s, me, 'giant_soldier_of_stone', 'deck');       // DEF 2000: too high
+  const low = testing.place(s, me, 'feral_imp', 'deck');                     // DEF 1400: fine
+  const skull = testing.place(s, me, 'summoned_skull', 'hand');
+  do1(s, act(s, (a) => a.type === 'summon' && a.uid === skull && a.tributes.includes(witch)));
+  assert.ok(s.choice, 'the Witch\'s trigger fires after being Tributed');
+  assert.ok(!s.choice.options.includes(wall)); assert.ok(s.choice.options.includes(low));
+  choose(s, low);
+  assert.equal(s.cards[low].loc, 'hand');
+});
+
+test('Graceful Charity: draw 3, then choose 2 cards to discard', () => {
+  const s = board();
+  const me = s.turnPlayer;
+  const gc = testing.place(s, me, 'graceful_charity', 'hand');
+  const keep = testing.place(s, me, 'raigeki', 'hand');
+  const deckBefore = s.players[me].deck.length;
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === gc));
+  assert.equal(s.players[me].deck.length, deckBefore - 3);
+  assert.equal(s.choice.kind, 'hand'); assert.equal(s.choice.count, 2); assert.equal(s.waiting, me);
+  assert.equal(s.choice.options.length, 4);
+  const [a, b] = s.choice.options.filter((u) => u !== keep);
+  choose(s, a);
+  assert.equal(s.choice.picked.length, 1, 'still one more to pick');
+  choose(s, b);
+  assert.equal(s.choice, null);
+  assert.equal(s.players[me].hand.length, 2); assert.ok(s.players[me].hand.includes(keep));
+  assert.equal(s.cards[gc].loc, 'gy');
+});
+
+test('Card Destruction: both discard, both draw as many as they discarded', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const cd = testing.place(s, me, 'card_destruction', 'hand');
+  for (let i = 0; i < 2; i++) testing.place(s, me, 'silver_fang', 'hand');
+  for (let i = 0; i < 4; i++) testing.place(s, op, 'silver_fang', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === cd));
+  assert.equal(s.players[me].hand.length, 2); assert.equal(s.players[op].hand.length, 4);
+  assert.equal(s.players[me].gy.length, 3, '2 discarded + the Spell'); assert.equal(s.players[op].gy.length, 4);
+});
+
+test('Change of Heart: take a monster until the End Phase, attack with it, and it goes home', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const dragon = testing.place(s, op, 'blue_eyes_white_dragon', 'mz', { faceUp: true });
+  const coh = testing.place(s, me, 'change_of_heart', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === coh && a.target === dragon));
+  assert.equal(s.cards[dragon].ctrl, me); assert.equal(s.cards[dragon].owner, op);
+  assert.ok(s.players[me].mz.includes(dragon));
+  do1(s, { type: 'toBattle' });
+  do1(s, act(s, (a) => a.type === 'attack' && a.uid === dragon && a.target === null));
+  assert.equal(s.players[op].lp, 5000, 'its 3000 ATK hits the opponent directly');
+  do1(s, { type: 'endTurn' });
+  assert.equal(s.cards[dragon].ctrl, op, 'back with its owner at the End Phase');
+  assert.ok(s.players[op].mz.includes(dragon)); assert.ok(!s.players[me].mz.includes(dragon));
+});
+
+test('Change of Heart needs a free zone, and a stolen monster that dies goes to its OWNER\'s Graveyard', () => {
+  let s = board();
+  let me = s.turnPlayer, op = 1 - me;
+  testing.place(s, op, 'battle_ox', 'mz', { faceUp: true });
+  testing.place(s, me, 'change_of_heart', 'hand');
+  for (let i = 0; i < 5; i++) testing.place(s, me, 'silver_fang', 'mz', { faceUp: true });
+  assert.ok(!has(s, (a) => a.type === 'activate'), 'no room for a sixth monster');
+
+  s = board(); me = s.turnPlayer; op = 1 - me;
+  const ox = testing.place(s, op, 'battle_ox', 'mz', { faceUp: true });
+  const coh = testing.place(s, me, 'change_of_heart', 'hand');
+  const skull = testing.place(s, me, 'summoned_skull', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === coh));
+  do1(s, act(s, (a) => a.type === 'summon' && a.uid === skull && a.tributes.includes(ox)));
+  assert.ok(s.players[op].gy.includes(ox), 'Tributed, it goes to its owner\'s Graveyard');
+  assert.ok(!s.players[me].gy.includes(ox));
+});
+
+test('Bottomless Trap Hole banishes a summoned monster with 1500+ ATK, and ignores weaker ones', () => {
+  let s = board();
+  let me = s.turnPlayer, op = 1 - me;
+  const t2 = testing.place(s, op, 'bottomless_trap_hole', 'sz', { faceUp: false, setTurn: 0 });
+  const ox = testing.place(s, me, 'battle_ox', 'hand');                         // 1700
+  do1(s, act(s, (a) => a.type === 'summon' && a.uid === ox));
+  assert.equal(s.waiting, op); do1(s, act(s, (a) => a.type === 'activate' && a.uid === t2));
+  assert.equal(s.cards[ox].loc, 'banish');
+  assert.equal(s.players[me].banish.includes(ox), true);
+  s = board(); me = s.turnPlayer; op = 1 - me;
+  testing.place(s, op, 'bottomless_trap_hole', 'sz', { faceUp: false, setTurn: 0 });
+  const fang = testing.place(s, me, 'silver_fang', 'hand');                     // 1200: not enough
+  do1(s, act(s, (a) => a.type === 'summon' && a.uid === fang));
+  assert.equal(s.waiting, me, 'no window: the trap cannot respond to a weak monster');
+  assert.equal(s.cards[fang].loc, 'mz');
+});
+
+test('Equip Spells: Legendary Sword (Warrior only) gives +300/+300 and falls off with the monster or the Spell', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const axe = testing.place(s, me, 'axe_raider', 'mz', { faceUp: true });          // Warrior 1700/1150
+  testing.place(s, me, 'battle_ox', 'mz', { faceUp: true });                       // Beast-Warrior: not a Warrior
+  testing.place(s, me, 'blue_eyes_white_dragon', 'mz', { faceUp: true });
+  const sword = testing.place(s, me, 'legendary_sword', 'hand');
+  const targets = legalActions(s).filter((a) => a.type === 'activate' && a.uid === sword).map((a) => a.target);
+  assert.deepEqual(targets, [axe], 'only the Warrior');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === sword && a.target === axe));
+  assert.equal(s.cards[sword].loc, 'sz', 'the Equip Card stays on the field');
+  assert.equal(s.cards[sword].equippedTo, axe);
+  assert.equal(s.cards[axe].atkMod, 300);
+  // it fights with the bonus: 2000 vs a 1900 monster
+  const foe = testing.place(s, op, 'beast_of_talwar', 'mz', { faceUp: true });     // 2400: too strong
+  const weak = testing.place(s, op, 'la_jinn', 'mz', { faceUp: true });            // 1800
+  do1(s, { type: 'toBattle' });
+  do1(s, act(s, (a) => a.type === 'attack' && a.uid === axe && a.target === weak));
+  assert.equal(s.cards[weak].loc, 'gy'); assert.equal(s.players[op].lp, 8000 - 200, '2000 - 1800');
+  assert.ok(s.cards[foe].loc === 'mz', 'the 2400 monster was never attacked');
+});
+
+test('an Equip Card is destroyed with its monster, and destroying the Equip Card takes the bonus away', () => {
+  let s = board();
+  let me = s.turnPlayer;
+  const dragon = testing.place(s, me, 'red_eyes_black_dragon', 'mz', { faceUp: true });
+  const dt = testing.place(s, me, 'dragon_treasure', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === dt && a.target === dragon));
+  assert.equal(s.cards[dragon].atkMod, 300); assert.equal(s.cards[dragon].defMod, 300);
+  const mst = testing.place(s, me, 'mystical_space_typhoon', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === mst && a.target === dt));
+  assert.equal(s.cards[dt].loc, 'gy'); assert.equal(s.cards[dragon].atkMod, 0); assert.equal(s.cards[dragon].defMod, 0);
+
+  s = board(); me = s.turnPlayer;
+  const d2 = testing.place(s, me, 'red_eyes_black_dragon', 'mz', { faceUp: true });
+  const t2 = testing.place(s, me, 'dragon_treasure', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === t2 && a.target === d2));
+  const dh = testing.place(s, me, 'dark_hole', 'hand');
+  do1(s, act(s, (a) => a.type === 'activate' && a.uid === dh));
+  assert.equal(s.cards[d2].loc, 'gy'); assert.equal(s.cards[t2].loc, 'gy', 'the Equip Card goes with it');
+});
+
+test('an effect trigger goes on the chain: the other player may respond before it resolves', () => {
+  const s = board();
+  const me = s.turnPlayer, op = 1 - me;
+  const bug = testing.place(s, me, 'man_eater_bug', 'mz', { faceUp: false, pos: 'def', setTurn: 0, summonTurn: 0 });
+  const ox = testing.place(s, op, 'battle_ox', 'mz', { faceUp: true });
+  const trapA = testing.place(s, op, 'mirror_force', 'sz', { faceUp: false, setTurn: 0 });
+  const mst = testing.place(s, op, 'mystical_space_typhoon', 'sz', { faceUp: false, setTurn: 0 });
+  do1(s, act(s, (a) => a.type === 'flipSummon'));
+  // the opponent has a Quick-Play (MST) it can use in response to the summon: it is asked first
+  assert.equal(s.waiting, op);
+  do1(s, { type: 'pass' });
+  choose(s, ox);
+  assert.equal(s.chain.length, 1, 'the Flip effect is on the chain');
+  assert.equal(s.waiting, op, 'the opponent may respond to it');
+  assert.ok(has(s, (a) => a.type === 'activate' && a.uid === mst));
+  do1(s, { type: 'pass' });
+  assert.equal(s.cards[ox].loc, 'gy');
+  void trapA;
+});
+
 // ---- whole duels played by the AI against itself --------------------------------------------------------------------
 function countCards(s) {
   let n = 0;
