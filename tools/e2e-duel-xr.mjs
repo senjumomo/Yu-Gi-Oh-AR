@@ -16,6 +16,7 @@ const t = await launch(out, {
       const device = new IWER.XRDevice(IWER.metaQuest3);
       device.installRuntime({ forceInstall: true });
       device.position.set(0, 1.25, 0);                 // seated at a table
+      device.quaternion.set(Math.sin(-0.3), 0, 0, Math.cos(-0.3));   // looking down at it (about 35 degrees)
       const hands = ${process.env.HANDS || process.env.DIRECT ? "true" : "false"};
       if (hands) device.primaryInputMode = "hand";
       const input = () => (hands ? device.hands.right : device.controllers.right);
