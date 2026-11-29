@@ -836,6 +836,44 @@ trap('robbin_goblin', "Robbin' Goblin", "Each time a monster you control inflict
 CARDS.robbin_goblin.sub = 'continuous';
 CARDS.robbin_goblin.effect2 = fx({ trigger: 'battleDamage', oppDiscardRandom: 1 });
 
+// ---- Damage Step Quick Effects, Standby Phase counters, attack costs ----
+monster('kuriboh', 'Kuriboh', 1, 300, 200, 'Fiend', 'DARK', {
+  speed: 2, trigger: 'damageCalc', fromHand: true,
+  canActivate: (H, s, ctrl, self, ev) => self.loc === 'hand' && !!ev && !!s.cards[ev.attacker] && s.cards[ev.attacker].ctrl !== ctrl,
+  pay: (H, s, ctrl, self) => H.discard(s, self.uid),
+  resolve: (H, s, link) => { if (s.flow) s.flow.noDamageFor = link.ctrl; },
+}, 'During damage calculation, if your opponent\'s monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle.');
+const damageGuard = (id, name, atk, def, type, attr) => monster(id, name, 7, atk, def, type, attr, {
+  speed: 2, trigger: 'damageCalc',
+  canActivate: (H, s, ctrl, self, ev) => self.loc === 'mz' && self.faceUp && !self.usedOnce && !!ev && ev.target === self.uid && s.cards[ev.attacker]?.ctrl !== ctrl,
+  resolve: (H, s, link) => { s.cards[link.uid].usedOnce = true; if (s.flow) s.flow.zeroAtk = true; },
+}, "During damage calculation in your opponent's turn, if this card is being attacked: You can target the attacking monster; make that target's ATK 0 during damage calculation only (this is a Quick Effect). This effect can only be used once while this card is face-up on the field.");
+damageGuard('kazejin', 'Kazejin', 2400, 2200, 'Spellcaster', 'WIND');
+damageGuard('sanga_of_the_thunder', 'Sanga of the Thunder', 2600, 2200, 'Thunder', 'LIGHT');
+damageGuard('suijin', 'Suijin', 2500, 2400, 'Aqua', 'WATER');
+const castleOnField = (H, s) => [0, 1].some((p) => H.monsters(s, p).some((m) => m.faceUp && H.def(m).name === 'Castle of Dark Illusions'));
+monster('castle_of_dark_illusions', 'Castle of Dark Illusions', 4, 920, 1930, 'Fiend', 'DARK', {
+  speed: 1, trigger: 'flip', canActivate: () => true,
+  resolve: (H, s, link) => { s.cards[link.uid].castle = 1; },
+  standby: (H, s, c) => { if (c.castle && c.castle < 5) c.castle++; },
+  typeBoost: (H, s, c) => (c.castle ? { type: 'Zombie', atk: 200 * c.castle, def: 200 * c.castle } : null),
+}, 'FLIP: All Zombie-Type monsters gain 200 ATK and DEF. During each of your next 4 Standby Phases, each of those Zombie-Type monsters gains 200 more ATK and DEF. These effects last as long as this card is face-up on the field.');
+{
+  const gain = (H, s, c) => { if (!castleOnField(H, s)) { c.pk = 0; return 0; } return 100 * (1 + Math.min(c.pk || 0, 3)); };
+  monster('pumpking_the_king_of_ghosts', 'Pumpking the King of Ghosts', 6, 1800, 2000, 'Zombie', 'DARK', {
+    selfAtk: gain, selfDef: gain,
+    standby: (H, s, c) => { if (castleOnField(H, s)) c.pk = Math.min((c.pk || 0) + 1, 3); else c.pk = 0; },
+  }, 'Gains 100 ATK/DEF while "Castle of Dark Illusions" is on the field. Also, during your Standby Phase, if "Castle of Dark Illusions" is on the field: This card gains 100 ATK/DEF. This effect activates once per turn, for four of your Standby Phases (counting this as the first). "Castle of Dark Illusions" must be on the field to activate and to resolve this effect. If "Castle of Dark Illusions" is not on the field, this ATK/DEF gain disappears and this effect resets.');
+}
+monster('steel_scorpion', 'Steel Scorpion', 1, 250, 300, 'Machine', 'EARTH', {
+  onAttacked: (H, s, c, att) => { if (H.def(att).type !== 'Machine') att.doomTurn = s.turn + 4; },
+}, 'A non Machine-Type Monster attacking "Steel Scorpion" will be destroyed at the End Phase of your opponent\'s 2nd turn after the attack.');
+monster('electric_lizard', 'Electric Lizard', 3, 850, 800, 'Thunder', 'EARTH', {
+  onAttacked: (H, s, c, att) => { if (H.def(att).type !== 'Zombie') att.noAttackTurn = s.turn + 2; },
+}, 'A non Zombie-Type monster attacking "Electric Lizard" cannot attack on its following turn.');
+monster('dark_elf', 'Dark Elf', 4, 2000, 800, 'Spellcaster', 'DARK', { attackCost: 1000 }, 'This card requires a cost of 1000 of your own Life Points to attack.');
+monster('the_unhappy_maiden', 'The Unhappy Maiden', 1, 0, 100, 'Spellcaster', 'LIGHT', { endsBattle: true }, 'When this card is sent to the Graveyard as a result of battle, the Battle Phase for that turn ends immediately.');
+
 const META = {
  "celtic_guardian": {
   "ygo": 91152256,
@@ -1318,6 +1356,9 @@ Object.assign(META, {
   milus_radiant: { ygo: 7489323, rarity: 'Rare' }, star_boy: { ygo: 8201910, rarity: 'Rare' }, witchs_apprentice: { ygo: 80741828, rarity: 'Rare' },
   masked_sorcerer: { ygo: 10189126, rarity: 'Rare' }, the_bistro_butcher: { ygo: 71107816, rarity: 'Common' }, white_magical_hat: { ygo: 15150365, rarity: 'Rare' },
   magician_of_faith: { ygo: 31560081, rarity: 'Rare' }, mask_of_darkness: { ygo: 28933734, rarity: 'Rare' }, robbin_goblin: { ygo: 88279736, rarity: 'Rare' },
+  kuriboh: { ygo: 40640057, rarity: 'Super Rare' }, kazejin: { ygo: 62340868, rarity: 'Super Rare' }, sanga_of_the_thunder: { ygo: 25955164, rarity: 'Super Rare' }, suijin: { ygo: 98434877, rarity: 'Super Rare' },
+  castle_of_dark_illusions: { ygo: 62121, rarity: 'Common' }, pumpking_the_king_of_ghosts: { ygo: 29155212, rarity: 'Common' }, steel_scorpion: { ygo: 13599884, rarity: 'Common' },
+  electric_lizard: { ygo: 55875323, rarity: 'Common' }, dark_elf: { ygo: 21417692, rarity: 'Rare' }, the_unhappy_maiden: { ygo: 51275027, rarity: 'Short Print' },
   lava_battleguard: { ygo: 20394040, rarity: 'Common' }, swamp_battleguard: { ygo: 40453765, rarity: 'Common' }, muka_muka: { ygo: 46657337, rarity: 'Rare' }, shadow_ghoul: { ygo: 30778711, rarity: 'Rare' },
 });
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

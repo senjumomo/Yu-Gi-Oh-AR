@@ -1080,6 +1080,7 @@ export function createDuelScene(env) {
       if (top) return [`${nm(top.uid)} was activated`, "Respond with a Trap or Quick-Play, or pass"];
       if (tr?.kind === "attackDeclared") return [`${nm(tr.attacker)} attacks${tr.target != null ? " " + nm(tr.target) : " you directly"}`, "Respond with a Trap, or pass"];
       if (tr?.kind === "summoned") return [`${nm(tr.uid)} was summoned`, "Respond with a Trap, or pass"];
+      if (tr?.kind === "damageCalc") return [`Damage calculation: ${nm(tr.attacker)} attacks${tr.target != null ? " " + nm(tr.target) : " you directly"}`, "Respond with a Quick Effect, or pass"];
       return ["Respond?", "Tap a card to activate it, or pass"];
     }
     const ph = s.phase === "main1" ? "Main Phase 1" : s.phase === "main2" ? "Main Phase 2" : s.phase === "battle" ? "Battle Phase" : s.phase;
@@ -1518,6 +1519,7 @@ export function createDuelScene(env) {
       view = viewFromEngine(); retarget(); Object.assign(dc.cur, dc.tgt); refreshUI();
       return uid;
     },
+    clearField(player) { for (const u of [...s.players[player].mz]) if (u != null) testing.toGy(s, u); view = viewFromEngine(); retarget(); refreshUI(); },
     clearHand(player) { testing.clearHand(s, player); view = viewFromEngine(); retarget(); refreshUI(); },
     settle() { testing.settle(s); view = viewFromEngine(); retarget(); refreshUI(); },
     worldOf(obj) { return obj.getWorldPosition(new THREE.Vector3()).toArray(); },

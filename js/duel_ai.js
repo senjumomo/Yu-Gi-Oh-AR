@@ -176,6 +176,12 @@ function chooseResponse(s, p, acts) {
       if (id === 'magic_cylinder' && power >= 1200) return a;
       if (id === 'negate_attack' && (power >= 1800 || me.lp <= power + 1000)) return a;
     }
+    if (trig && trig.kind === 'damageCalc' && !s.chain.length) {
+      const att = s.cards[trig.attacker], tgt = trig.target != null && s.cards[trig.target];
+      const hit = tgt ? (tgt.pos === 'atk' ? Math.max(0, atk(att) - atk(tgt)) : 0) : atk(att);
+      if (id === 'kuriboh' && (hit >= 800 || me.lp <= hit + 1500)) return a;
+      if (/^(kazejin|sanga_of_the_thunder|suijin)$/.test(id) && tgt && tgt.uid === a.uid && tgt.pos === 'atk' && atk(att) >= atk(tgt) - 200) return a;
+    }
     const top = s.chain[s.chain.length - 1], topCard = top && s.cards[top.uid];
     if (id === 'magic_jammer' && topCard && top.ctrl !== p && def(topCard).kind === 'spell') return cheapest(acts, a);
     if (id === 'seven_tools_of_the_bandit' && me.lp > 2000 && topCard && top.ctrl !== p && def(topCard).kind === 'trap') return a;

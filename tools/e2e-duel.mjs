@@ -409,6 +409,24 @@ await click(await where.viewerCard(potGy), "a Spell in the list");
 await h.wait((u) => __packvr.duel.debug.s.cards[u].loc === "hand", potGy, "the Spell back in hand", 30000);
 ok(true, "R. tapping the Spell adds it to your hand");
 
+// S. The Damage Step: the AI answers your attack with Kuriboh from its hand (no Battle Damage), and the duel carries on
+await scenario("51", "1");
+const skull2 = await place(0, "summoned_skull", "mz", { faceUp: true, summonTurn: 0 });
+const kur = await place(1, "kuriboh", "hand");
+await h.hook(() => __packvr.duel.debug.clearField(1));
+await h.sleep(500);
+await clickBtn("Battle Phase");
+await h.wait(() => __packvr.duel.debug.s.phase === "battle" && __packvr.duel.debug.pending().awaiting, null, "the Battle Phase", 20000);
+await h.sleep(600);
+await clickCard(skull2);
+if ((await uiState()).mode?.kind !== "attack") await clickBtn("Attack");
+await clickBtn("Direct attack");
+for (let i = 0; i < 100 && (await locOf(kur)) !== "gy"; i++) { if (await h.hook(() => __packvr.duel.debug.holding)) await clickBtn("Continue"); await h.sleep(400); }
+ok((await locOf(kur)) === "gy", "S. the AI discards Kuriboh in the Damage Step");
+await h.sleep(2500);
+ok(await h.hook(() => __packvr.duel.debug.s.players[1].lp === 8000), "S. and takes no Battle Damage from the attack");
+ok((await h.hook(() => __packvr.duel.drift)) === 0, "S. the scene did not drift from the engine");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

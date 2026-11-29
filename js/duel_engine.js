@@ -61,8 +61,13 @@ function refreshFields(s) {
     if (c) c.fMod = c.faceUp ? fields.reduce((n, f) => n + (f(CARDS[c.id]) || 0), 0) : 0;
   }
   // Monsters' own effects: ATK auras by Attribute (Bladefly...: ATK only) and ATK/DEF that follow the board (Muka Muka, Shadow Ghoul...)
-  const auras = [];
-  for (const p of [0, 1]) for (const u of s.players[p].mz) { const c = u != null && s.cards[u]; if (c && c.faceUp && CARDS[c.id].effect && CARDS[c.id].effect.aura) auras.push(CARDS[c.id].effect.aura); }
+  const auras = [], boosts = [];
+  for (const p of [0, 1]) for (const u of s.players[p].mz) {
+    const c = u != null && s.cards[u];
+    if (!c || !c.faceUp || !CARDS[c.id].effect) continue;
+    if (CARDS[c.id].effect.aura) auras.push(CARDS[c.id].effect.aura);
+    if (CARDS[c.id].effect.typeBoost) { const b = CARDS[c.id].effect.typeBoost(H, s, c); if (b) boosts.push(b); }   // { type, atk, def }
+  }
   for (const p of [0, 1]) for (const u of s.players[p].mz) {
     const c = u != null && s.cards[u];
     if (!c) continue;
@@ -70,6 +75,7 @@ function refreshFields(s) {
     c.aMod = 0; c.sDef = 0;
     if (!c.faceUp) continue;
     for (const a of auras) c.aMod += (a.up === d.attr ? (a.atk || 500) : 0) - (a.down === d.attr ? (a.dn || 400) : 0);
+    for (const b of boosts) if (b.type === d.type) { c.aMod += b.atk || 0; c.sDef += b.def || 0; }
     if (e && e.selfAtk) c.aMod += e.selfAtk(H, s, c) || 0;
     if (e && e.selfDef) c.sDef += e.selfDef(H, s, c) || 0;
   }
@@ -86,7 +92,7 @@ function detach(s, c) {
   }
   if (c.loc === 'mz') {                                        // a monster leaving: its Equip Cards go too
     for (const p of [0, 1]) for (const u of s.players[p].sz) if (u != null && s.cards[u].equippedTo === c.uid) { s.cards[u].equippedTo = null; sendToGy(s, u, 'equip'); }
-    c.atkMod = 0; c.defMod = 0; c.fMod = 0;
+    c.atkMod = 0; c.defMod = 0; c.fMod = 0; c.usedOnce = false; c.optTurn = null; c.castle = 0; c.pk = 0; c.doomTurn = null; c.noAttackTurn = null;
   }
   const own = s.players[c.owner];
   const ctl = s.players[c.ctrl];
@@ -680,7 +686,8 @@ function canStartEffect(s, p, c, e, ev, minSpeed) {
   const d = def(c);
   if (!e || e.speed < minSpeed) return false;
   if (d.kind === 'monster') {
-    if (c.loc !== 'mz' || !c.faceUp || c.negatedUntil >= s.turn) return false;
+    if (c.loc === 'hand' && e.fromHand) { /* a Quick Effect that works from the hand */ }
+    else if (c.loc !== 'mz' || !c.faceUp || c.negatedUntil >= s.turn) return false;
   } else if (c.loc === 'hand') {
     if (d.kind !== 'spell' || p !== s.turnPlayer || freeIdx(s.players[p].sz) < 0) return false;
   } else if (c.loc === 'sz') {
@@ -796,8 +803,9 @@ export function legalActions(s) {
   if (s.phase === 'battle' && s.turn > 1 && !locks(s, 'noAttack', (e, c) => c.ctrl !== p)) {
     const targets = monsters(s, other(p));
     for (const c of monsters(s, p)) {
-      if (!c.faceUp || c.pos !== 'atk' || c.attacked) continue;
+      if (!c.faceUp || c.pos !== 'atk' || c.attacked || c.noAttackTurn === s.turn) continue;
       const d = def(c);
+      if (d.effect?.attackCost && s.players[p].lp <= d.effect.attackCost) continue;
       const isAttackAll = !!d.effect?.attackAll;
       const attackedTargets = c.attackedTargets || [];
       const validTargets = isAttackAll ? targets.filter((t) => !attackedTargets.includes(t.uid)) : targets;
@@ -940,6 +948,7 @@ function endTurn(s) {
   s.phase = 'end';
   emit(s, { t: 'phase', phase: 'end', p });
   giveBack(s);                                                   // monsters taken "until the End Phase" go home
+  for (const q of [0, 1]) for (const c of monsters(s, q)) if (c.doomTurn === s.turn) H.destroy(s, c.uid);
   for (const q of [0, 1]) {
     for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
     for (const c of monsters(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
@@ -973,7 +982,7 @@ function activate(s, p, action) {
   const c = s.cards[action.uid];
   const d = def(c);
   const me = s.players[p];
-  if (c.loc === 'hand') {
+  if (c.loc === 'hand' && d.kind !== 'monster') {
     const z = freeIdx(me.sz);
     detach(s, c);
     attach(s, c, 'sz', z, p);
@@ -1008,6 +1017,9 @@ function declareAttack(s, p, atkUid, tgtUid) {
   } else if (a.attacksDone >= maxAttacks) {
     a.attacked = true;
   }
+  if (d.effect?.attackCost) damage(s, p, d.effect.attackCost);                         // Dark Elf: 1000 LP to attack
+  const tgtCard = tgtUid != null && s.cards[tgtUid];
+  if (tgtCard && def(tgtCard).effect?.onAttacked) def(tgtCard).effect.onAttacked(H, s, tgtCard, a);   // Steel Scorpion, Electric Lizard
   s.flow = { kind: 'attack', atk: atkUid, tgt: tgtUid, negated: false, endBattle: false };
   emit(s, { t: 'attack', uid: atkUid, target: tgtUid, p });
   openTrigger(s, { kind: 'attackDeclared', attacker: atkUid, target: tgtUid });
@@ -1100,27 +1112,33 @@ function pushTriggerLink(s, uid, ctrl, target, idx = 0) {
 
 function finishAttack(s) {
   const f = s.flow;
-  s.flow = null;
   const a = s.cards[f.atk];
   if (f.endBattle) { s.phase = 'main2'; emit(s, { t: 'phase', phase: 'main2', p: s.turnPlayer }); }
-  if (f.negated || a.loc !== 'mz') { emit(s, { t: 'attackNegated', uid: f.atk }); return; }
+  if (f.negated || a.loc !== 'mz') { s.flow = null; emit(s, { t: 'attackNegated', uid: f.atk }); return; }
+  if (!f.calcDone) {                                            // the Damage Step: Quick Effects (Kuriboh, Kazejin...) may answer before damage is dealt
+    f.calcDone = true;
+    openTrigger(s, { kind: 'damageCalc', attacker: f.atk, target: f.tgt });
+    return;
+  }
+  s.flow = null;
+  const dmg = (who, n) => { if (n <= 0 || f.noDamageFor === who) return false; damage(s, who, n); return true; };
+  const A0 = f.zeroAtk ? 0 : atk(a);
   const defender = other(a.ctrl);
   if (f.tgt == null) {
     if (monsters(s, defender).length && !def(a).effect?.directAttack) return; // a monster appeared meanwhile: the attack is cancelled
     emit(s, { t: 'directAttack', uid: a.uid });
-    damage(s, defender, atk(a));
-    if (atk(a) > 0) queueBattleDamage(s, a);
+    if (dmg(defender, A0)) queueBattleDamage(s, a);
     return;
   }
   const t = s.cards[f.tgt];
   if (t.loc !== 'mz') return; // the target left the field: attack cancelled
   if (!t.faceUp) { t.faceUp = true; emit(s, { t: 'flip', uid: t.uid, p: t.ctrl, kind: 'battle' }); queueFlip(s, t); }
-  const A = atk(a), tctrl = t.ctrl;                         // (who controls it now: a destroyed monster goes home to its owner)
+  const A = A0, tctrl = t.ctrl;                         // (who controls it now: a destroyed monster goes home to its owner)
   if (t.pos === 'atk') {
     const T = atk(t);
     emit(s, { t: 'battle', attacker: a.uid, target: t.uid, A, T });
-    if (A > T) { destroyBattle(s, t); damage(s, tctrl, A - T); queueBattleDamage(s, a); }
-    else if (A < T) { const ctrl = a.ctrl; destroyBattle(s, a); damage(s, ctrl, T - A); queueBattleDamage(s, t); }
+    if (A > T) { destroyBattle(s, t); if (dmg(tctrl, A - T)) queueBattleDamage(s, a); }
+    else if (A < T) { const ctrl = a.ctrl; destroyBattle(s, a); if (dmg(ctrl, T - A)) queueBattleDamage(s, t); }
     else { destroyBattle(s, t); destroyBattle(s, a); }
   } else {
     const D = dfn(t);
@@ -1128,11 +1146,12 @@ function finishAttack(s) {
     if (A > D) {
       destroyBattle(s, t);
       const mult = def(a).effect?.piercing || (def(a).effect?.pierce ? 1 : 0);
-      if (mult > 0) { damage(s, tctrl, (A - D) * mult); queueBattleDamage(s, a); }
+      if (mult > 0 && dmg(tctrl, (A - D) * mult)) queueBattleDamage(s, a);
     }
-    else if (A < D) { damage(s, a.ctrl, D - A); queueBattleDamage(s, t); }
+    else if (A < D) { if (dmg(a.ctrl, D - A)) queueBattleDamage(s, t); }
   }
 
+  for (const x of [a, t]) if (x.loc === 'gy' && x.sentTurn === s.turn && def(x).effect?.endsBattle && s.phase === 'battle') { s.phase = 'main2'; emit(s, { t: 'phase', phase: 'main2', p: s.turnPlayer }); break; }
   // Post-battle effects (e.g. Twin Burst banish, Ultimate Creature destroy)
   if (a.loc === 'mz') {
     if (def(a).effect?.afterBattleBanish && t.loc === 'mz') {
@@ -1156,8 +1175,8 @@ function destroyBattle(s, c) {
 
 // Move the duel forward until a player must decide something. Players with nothing legal to respond with pass
 // automatically, so the human is only asked when they actually have a response.
-function settle(s) {
-  refreshFields(s);
+function settle(s) { refreshFields(s); settleLoop(s); refreshFields(s); }
+function settleLoop(s) {
   for (let guard = 0; guard < 1000; guard++) {
     if (s.winner != null) { s.waiting = null; s.prio = null; s.flow = null; s.chain = []; s.choice = null; return; }
     if (s.choice) { s.waiting = s.choice.player; return; }
