@@ -82,7 +82,7 @@ export function createDuelScene(env) {
   root.visible = false;
   root.rotation.order = "YXZ";
   env.scene.add(root);
-  const self = { root, active: false, moving: false, drift: 0, stats: { events: 0 } };
+  const self = { root, active: false, moving: false, drift: 0, stats: { events: 0, actions: 0 } };
 
   // --- the mat -------------------------------------------------------------------------------------------------------
   const matTex = drawMat();
@@ -369,7 +369,7 @@ export function createDuelScene(env) {
 
   // --- the command bar (right of the mat) ----------------------------------------------------------------------------
   const bar = new THREE.Group();
-  bar.position.set(0.505, 0.03, 0.2); bar.rotation.set(-1.15, -0.32, 0, "YXZ");
+  bar.position.set(0.46, 0.03, 0.2); bar.rotation.set(-1.15, -0.32, 0, "YXZ");
   root.add(bar);
   const btns = [];
   for (let i = 0; i < 9; i++) {
@@ -389,7 +389,7 @@ export function createDuelScene(env) {
 
   // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
   const sys = new THREE.Group();
-  sys.position.set(-0.5, 0.03, 0.27); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
+  sys.position.set(-0.46, 0.03, 0.27); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
   root.add(sys);
   let exitArmed = 0;
   const sysBtns = {
@@ -770,6 +770,7 @@ export function createDuelScene(env) {
   async function step(a, token) {
     const r = apply(s, a);
     if (r.error) { console.error("[duel]", r.error); return false; }
+    self.stats.actions++;
     await playEvents(r.events, token);
     return true;
   }

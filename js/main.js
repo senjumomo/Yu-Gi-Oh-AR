@@ -1196,7 +1196,7 @@ function startDuel() {
   setPhase("duel");
   hideInfo(); setPips(null); setHint(""); fx.rays(false);
   if (state.mode === "flat") {                          // on screen: look down at the mat from the player's seat
-    camera.fov = 52; camera.updateProjectionMatrix();
+    camera.fov = 54; camera.updateProjectionMatrix();
     camera.position.set(0, 1.3, 0.2);
     camera.lookAt(0, 0.72, -0.5);
   }

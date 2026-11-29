@@ -39,8 +39,9 @@ async function click(pt, label) {
 }
 
 // Performs [a] through the menus. Returns false if the UI couldn't do it.
+const actionCount = () => h.hook(() => __packvr.duel.stats.actions);
 async function perform(a) {
-  const st0 = await uiState();
+  const n0 = await actionCount();
   const clickCard = async (uid) => click(await where.card(uid), "card " + uid);
   const clickBtn = async (t) => click(await where.button(t), "button " + t);
   switch (a.type) {
@@ -75,8 +76,8 @@ async function perform(a) {
     case "discard": await clickCard(a.uid); break;
     default: return false;
   }
-  // it worked if the game moved on (we are no longer being asked)
-  for (let i = 0; i < 40; i++) { if (!(await uiState()).awaiting) return true; await h.sleep(100); }
+  // it worked if the engine took the action (you are often asked again at once, so count actions, not "awaiting")
+  for (let i = 0; i < 40; i++) { if ((await actionCount()) > n0) return true; await h.sleep(100); }
   return false;
 }
 
