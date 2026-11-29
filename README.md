@@ -70,6 +70,8 @@ trigger the thinning-out (the emulated-hand runs also pass `&confirm=30`, becaus
 What they can't check: how it feels on the headset (comfort, hand tracking, performance, haptics, sound).
 
 ## Duel mode
+(What is left to build, and how to add cards: see `TODO.md`.)
+
 Pick **Duel the AI** on the start page, choose a deck, and play a full Yu-Gi-Oh! duel on a real-sized playmat (5.9 × 8.6 cm
 cards, about 70 cm wide) on your table in mixed reality, or on screen with the mouse. The AI plays the other deck.
 

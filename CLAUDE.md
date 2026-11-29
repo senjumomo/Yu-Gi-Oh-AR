@@ -67,6 +67,8 @@ covers the app. Read the relevant one before changing it.
   (`winReason: 'exodia'`). Next sets: add to `SETS`, script their cards in batches with tests, add decks in `decklib.js` (`LOB_DECKS`).
   In e2e scripts menu buttons fade in: use `waitBtn`, and don't edit files while a suite runs (the page is served live).
 
+**What is left to do, in priority order, with ground rules for other agents: `TODO.md`.**
+
 ## Environment setup (cloud container)
 
 No Android SDK is preinstalled. Install it (about a minute; dl.google.com is reachable):
