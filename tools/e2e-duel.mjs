@@ -29,6 +29,11 @@ const where = {
   pile: (owner, kind) => h.hook(([o, k]) => { const d = __packvr.duel.debug, p = d.piles[o + k]; return d.screenOf(p.hit, __packvr.camera); }, [owner, kind]),
   viewerCard: (uid) => h.hook((u) => { const d = __packvr.duel.debug; const c = d.viewerCards.find((x) => x.owner.uid === u); return c ? d.screenOf(c.mesh, __packvr.camera) : null; }, uid),
 };
+async function waitBtn(text, ms = 6000) {                // buttons fade in over a fraction of a second: wait until one can be pressed
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await where.button(text)) return true; await h.sleep(100); }
+  return false;
+}
 const uiState = () => h.hook(() => { const d = __packvr.duel.debug; return { awaiting: d.pending().awaiting, mode: d.ui.mode && { kind: d.ui.mode.kind, options: d.ui.mode.options, chosen: d.ui.mode.chosen }, sel: d.ui.sel, over: !!__packvr.duel.over, winner: d.s.winner, turn: d.s.turn }; });
 async function click(pt, label) {
   if (!pt) throw new Error("nothing to click for " + label);
@@ -43,7 +48,7 @@ const actionCount = () => h.hook(() => __packvr.duel.stats.actions);
 async function perform(a) {
   const n0 = await actionCount();
   const clickCard = async (uid) => click(await where.card(uid), "card " + uid);
-  const clickBtn = async (t) => click(await where.button(t), "button " + t);
+  const clickBtn = async (t) => { await waitBtn(t); await click(await where.button(t), "button " + t); };
   switch (a.type) {
     case "summon": case "set": {
       await clickCard(a.uid); await clickBtn(a.type === "summon" ? "Summon" : "Set");
@@ -113,7 +118,7 @@ ok(drift1 === 0, "the scene never drifted from the engine's state (" + drift1 + 
 const dbgx = (fn, arg) => h.page.evaluate(fn, arg);
 const waitAsk = (label) => h.wait(() => __packvr.duel.debug.pending().awaiting, null, label, 60000);
 const clickCard = async (uid) => click(await where.card(uid), "card " + uid);
-const clickBtn = async (t) => click(await where.button(t), "button " + t);
+const clickBtn = async (t) => { await waitBtn(t); await click(await where.button(t), "button " + t); };
 const place = (p, id, loc, o) => h.hook(([p, id, loc, o]) => __packvr.duel.debug.place(p, id, loc, o), [p, id, loc, o || {}]);
 const locOf = (uid) => h.hook((u) => __packvr.duel.debug.s.cards[u].loc, uid);
 async function scenario(seed, first = "0") {

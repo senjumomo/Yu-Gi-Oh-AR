@@ -92,7 +92,11 @@ await sleep(600);
 await shot("xr-1-start");
 
 // pick a monster you can Normal Summon and do it by pointing / pinching
-const mon = await hook(() => { const d = __packvr.duel.debug; const a = d.ui.legal.find((x) => x.type === "summon" && !x.tributes.length); return a ? a.uid : null; });
+let mon = await hook(() => { const d = __packvr.duel.debug; const a = d.ui.legal.find((x) => x.type === "summon" && !x.tributes.length); return a ? a.uid : null; });
+if (mon == null) {                                      // (the dealt hand has none: hand you one, so the test doesn't depend on the shuffle)
+  mon = await hook(() => { const d = __packvr.duel.debug; return d.place(0, "battle_ox", "hand"); });
+  await sleep(600);
+}
 check(mon != null, "you hold a monster you can summon");
 await pressCard(mon);
 await wait(() => __packvr.duel.debug.ui.sel != null, null, "the card gets selected", 20000);
