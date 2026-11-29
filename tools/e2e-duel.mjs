@@ -321,6 +321,51 @@ ok(true, "M. 'Last move' shows the latest activation again");
 if (await where.button("Continue")) await clickBtn("Continue");          // (at test speed the replay can already be over)
 await h.sleep(500);
 
+// N. Legend of Blue Eyes: a Field Spell boosts monsters on both sides and the plates show it
+await scenario("42");
+const wolfN = await place(0, "silver_fang", "mz", { faceUp: true, summonTurn: 0 });
+const foeN = await place(1, "silver_fang", "mz", { faceUp: true });
+const forestN = await place(0, "forest", "hand");
+await h.sleep(500);
+await clickCard(forestN); await clickBtn("Activate");
+await h.sleep(2500);
+ok((await h.hook(([a, b]) => { const d = __packvr.duel.debug; return [d.s.cards[a], d.s.cards[b]].map((c) => c.fMod); }, [wolfN, foeN])).every((m) => m === 200), "N. Forest gives +200 to Beasts on both sides");
+ok(await h.hook((u) => { const dc = __packvr.duel.debug.dcs.get(u); return !!dc.stat && dc.stat.visible && dc.statKey.startsWith("1400/1000"); }, wolfN), "N. the plate shows the boosted 1400/1000");
+await h.shot("6n-forest");
+
+// O. Gravedigger Ghoul: pick two monsters out of the opponent's Graveyard to banish
+await scenario("43");
+const g1 = await place(1, "battle_ox", "gy"), g2 = await place(1, "axe_raider", "gy"), g3 = await place(1, "celtic_guardian", "gy");
+const ghoul = await place(0, "gravedigger_ghoul", "hand");
+await h.sleep(500);
+await clickCard(ghoul); await clickBtn("Activate");
+await h.wait(() => { const d = __packvr.duel.debug; return d.s.choice && d.s.choice.kind === "gy" && d.pending().awaiting && d.viewerCards.length === 3; }, null, "the Graveyard list", 30000);
+await h.sleep(400);
+await h.shot("6o-gravedigger");
+await click(await where.viewerCard(g1), "first card");
+await h.wait(() => { const d = __packvr.duel.debug; return d.pending().awaiting && d.viewerCards.length === 2; }, null, "the list to refresh", 30000);
+await click(await where.viewerCard(g3), "second card"); await h.sleep(1500);
+ok((await locOf(g1)) === "banish" && (await locOf(g3)) === "banish" && (await locOf(g2)) === "gy", "O. Gravedigger Ghoul banishes the two picked monsters");
+
+// P. Swords of Revealing Light flips their monsters; Exodia wins the duel from your hand
+await scenario("44");
+const hid = await place(1, "battle_ox", "mz", { faceUp: false, pos: "def", setTurn: 0 });
+const swords = await place(0, "swords_of_revealing_light", "hand");
+await h.sleep(500);
+await clickCard(swords); await clickBtn("Activate");
+await h.sleep(2500);
+ok(await h.hook((u) => __packvr.duel.debug.s.cards[u].faceUp === true && __packvr.duel.debug.dcs.get(u).v.faceUp === true, hid), "P. Swords of Revealing Light turns their Set monster face-up (in the engine and on the mat)");
+await scenario("45");
+for (const y of [8124921, 44519536, 70903634, 7902349]) await place(0, "y" + y, "hand");
+await place(0, "exodia_the_forbidden_one", "hand");
+await h.sleep(500);
+await clickBtn("End Turn");
+await h.wait(() => __packvr.duel.debug.s.winner != null, null, "the win", 30000);
+ok(await h.hook(() => __packvr.duel.debug.s.winner === 0 && __packvr.duel.debug.s.winReason === "exodia"), "P. holding all five pieces of Exodia wins the duel");
+await h.sleep(800);
+ok(await h.hook(() => __packvr.duel.debug.show.visible), "P. and the card is shown");
+await h.shot("6p-exodia");
+
 // K. Stopping the duel in the middle of an animation (Exit, or a rematch) leaves nothing behind
 await scenario("36");
 const mid = await place(0, "battle_ox", "hand");

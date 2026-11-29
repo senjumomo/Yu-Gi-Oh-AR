@@ -12,6 +12,37 @@ export async function loadVanilla(loadJson, url = './data/vanilla.json') {
   return rows.map(registerVanilla);
 }
 
+// ---- every card that exists (names only), so the builder can show what the duel cannot play yet --------------------------
+export const ALL = { cards: null, sets: {} };
+const KIND_OF_CODE = { n: 'monster', e: 'monster', f: 'monster', s: 'monster', x: 'monster', l: 'monster', p: 'monster', r: 'monster', S: 'spell', T: 'trap' };
+const WHY = {
+  f: 'Fusion Monsters need the Extra Deck, which is coming later',
+  s: 'Synchro Monsters need the Extra Deck, which is coming later',
+  x: 'Xyz Monsters need the Extra Deck, which is coming later',
+  l: 'Link Monsters need the Extra Deck, which is coming later',
+  p: 'Pendulum cards are not supported yet',
+  r: 'Ritual cards are not supported yet',
+};
+/** Loads data/allcards.json (+ data/sets.json). Rows become { id, name, code, kind, key (the playable card, or null), why }. */
+export async function loadAll(loadJson, base = './data/') {
+  if (ALL.cards) return ALL.cards;
+  const [rows, sets] = await Promise.all([loadJson(base + 'allcards.json'), loadJson(base + 'sets.json').catch(() => ({}))]);
+  ALL.sets = sets;
+  ALL.cards = rows.map(([id, name, code]) => {
+    const key = keyForYgo(id);
+    return { id, name, code, kind: KIND_OF_CODE[code] || 'monster', key, why: key ? '' : (WHY[code] || 'its effect is not scripted yet') };
+  });
+  return ALL.cards;
+}
+/** How much of a set the duel can play: { total, playable, missing: [rows] }. */
+export function setProgress(code) {
+  const set = ALL.sets[code];
+  if (!set || !ALL.cards) return null;
+  const by = new Map(ALL.cards.map((c) => [c.id, c]));
+  const rows = set.ids.map((id) => by.get(id)).filter(Boolean);
+  return { name: set.name, total: rows.length, playable: rows.filter((r) => r.key).length, missing: rows.filter((r) => !r.key) };
+}
+
 export const cardsList = () => Object.values(CARDS);
 const accentOf = (key) => { const c = CARDS[key]; return !c ? '#9a8cff' : c.kind === 'monster' ? ATTR_COLOR[c.attr] || '#9a8cff' : KIND_COLOR[c.kind]; };
 export const accentForDeck = (keys, hero) => accentOf(hero || keys.find((k) => CARDS[k]?.kind === 'monster'));
@@ -81,13 +112,50 @@ export function buildThemeDeck(theme) {
   return { id: 'theme:' + theme.id, name: theme.name, tag: theme.tag, cards: sortDeck(keys), hero: heroKey, kind: 'preset' };
 }
 
+// ---- decks made only from Legend of Blue Eyes White Dragon cards (the original 2002 set) ---------------------------------------
+const LOB_DECKS = [
+  { id: 'lob:kaiba', name: 'Kaiba: Blue-Eyes', tag: 'Legend of Blue Eyes: three dragons and a mountain of power.', hero: 'Blue-Eyes White Dragon', cards: {
+    'Blue-Eyes White Dragon': 3, 'Tri-Horned Dragon': 2, 'Red-Eyes Black Dragon': 2, 'Curse of Dragon': 3, 'Lesser Dragon': 3, 'One-Eyed Shield Dragon': 2, 'Petit Dragon': 2,
+    'Giant Soldier of Stone': 3, 'Hitotsu-Me Giant': 2, 'Silver Fang': 3,
+    'Dragon Treasure': 2, 'Mountain': 2, 'Monster Reborn': 1, 'Dark Hole': 1, 'Raigeki': 1, 'Pot of Greed': 1, 'Fissure': 1, 'Swords of Revealing Light': 1, 'Stop Defense': 2,
+    'Trap Hole': 3 } },
+  { id: 'lob:yugi', name: 'Yugi: Magic & Honour', tag: 'Legend of Blue Eyes: Dark Magician leads a band of heroes.', hero: 'Dark Magician', cards: {
+    'Dark Magician': 3, 'Gaia The Fierce Knight': 2, 'Celtic Guardian': 3, 'Mystical Elf': 3, 'Aqua Madoor': 2, 'Spirit of the Harp': 2, 'Flame Manipulator': 2, 'Masaki the Legendary Swordsman': 2,
+    'Beaver Warrior': 2, 'Skull Red Bird': 2, 'Man-Eater Bug': 1, 'Armed Ninja': 1,
+    'Book of Secret Arts': 3, 'Legendary Sword': 2, 'Silver Bow and Arrow': 1, 'Dark Hole': 1, 'Raigeki': 1, 'Pot of Greed': 1, 'Monster Reborn': 1, 'Gravedigger Ghoul': 1, 'Fissure': 1,
+    'Trap Hole': 2, 'Two-Pronged Attack': 1 } },
+  { id: 'lob:exodia', name: 'The Forbidden One', tag: 'Legend of Blue Eyes: stall, draw, and hold all five pieces.', hero: 'Exodia the Forbidden One', cards: {
+    'Exodia the Forbidden One': 1, 'Right Leg of the Forbidden One': 1, 'Left Leg of the Forbidden One': 1, 'Right Arm of the Forbidden One': 1, 'Left Arm of the Forbidden One': 1,
+    'Giant Soldier of Stone': 3, 'Spirit of the Harp': 3, 'Mystical Elf': 3, 'Aqua Madoor': 2, 'Hard Armor': 2, 'Turtle Tiger': 2, 'Armored Starfish': 2, 'Tripwire Beast': 1, 'Man-Eater Bug': 1,
+    'Pot of Greed': 1, 'Swords of Revealing Light': 3, 'Dark Hole': 1, 'Raigeki': 1, 'Red Medicine': 3, "Goblin's Secret Remedy": 2,
+    'Trap Hole': 3, 'Two-Pronged Attack': 1, 'Dragon Capture Jar': 1 } },
+  { id: 'lob:forest', name: 'Forest & Sogen', tag: 'Legend of Blue Eyes: warriors and beasts, boosted by the land.', hero: 'Celtic Guardian', cards: {
+    'Celtic Guardian': 3, 'Masaki the Legendary Swordsman': 3, 'Beaver Warrior': 3, 'Hitotsu-Me Giant': 3, 'Silver Fang': 3, 'Frenzied Panda': 3, 'Darkworld Thorns': 3, 'Man Eater': 1,
+    'Gaia The Fierce Knight': 2, 'Succubus Knight': 2,
+    'Forest': 3, 'Sogen': 3, 'Legendary Sword': 1, 'Beast Fangs': 1, 'Mystical Moon': 1, 'Dark Hole': 1, 'Pot of Greed': 1,
+    'Trap Hole': 3 } },
+  { id: 'lob:umi', name: 'Umi: Tides & Thunder', tag: 'Legend of Blue Eyes: the sea lifts everything that swims.', hero: 'Spike Seadra', cards: {
+    'Spike Seadra': 3, 'Misairuzame': 3, 'Enchanting Mermaid': 3, 'Root Water': 3, 'Turtle Tiger': 3, 'Armored Starfish': 2, 'The Furious Sea King': 2, 'Tripwire Beast': 3, 'Aqua Madoor': 2,
+    'Umi': 3, 'Power of Kaishin': 2, 'Electro-Whip': 2, 'Dark Hole': 1, 'Raigeki': 1, 'Pot of Greed': 1, 'Monster Reborn': 1, 'Final Flame': 1, 'Sparks': 1,
+    'Trap Hole': 3 } },
+];
+/** The Legend of Blue Eyes decks (by card name), skipping a card the duel does not have. */
+function lobDecks() {
+  const byName = new Map(cardsList().map((c) => [c.name, c.id]));
+  return LOB_DECKS.map((d) => {
+    const keys = [];
+    for (const [name, n] of Object.entries(d.cards)) { const k = byName.get(name); if (k) for (let i = 0; i < n; i++) keys.push(k); }
+    return { id: d.id, name: d.name, tag: d.tag, cards: sortDeck(keys), hero: byName.get(d.hero) || keys[0], kind: 'preset' };
+  });
+}
+
 /** All ready-made decks: the two hand-tuned starters, then one per theme. */
 export function presetDecks() {
   const starters = [
     { id: 'theme:starter-dragons', name: 'Dragons & Warriors', tag: 'The classic: big hitters and traps.', cards: sortDeck(STARTER_DECKS.dragons_and_warriors.cards), hero: 'blue_eyes_white_dragon', kind: 'preset' },
     { id: 'theme:starter-casters', name: 'Spellcasters & Fiends', tag: 'Magic, monsters and tricks.', cards: sortDeck(STARTER_DECKS.spellcasters_and_fiends.cards), hero: 'dark_magician', kind: 'preset' },
   ];
-  return [...starters, ...THEMES.map(buildThemeDeck)];
+  return [...starters, ...lobDecks(), ...THEMES.map(buildThemeDeck)];
 }
 
 // ---- import / export -----------------------------------------------------------------------------------------------------

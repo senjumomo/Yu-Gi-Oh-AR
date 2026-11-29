@@ -231,6 +231,109 @@ trap('bottomless_trap_hole', 'Bottomless Trap Hole', 'When your opponent Summons
   },
 });
 
+// ---- Legend of Blue Eyes White Dragon: the rest of the set (Fusion Monsters and Polymerization need the Extra Deck: not yet) ----
+const fieldSpell = (id, name, text, up, down = []) => spell(id, name, 'field', text, {
+  speed: 1, stays: true,
+  field: (d) => (d.kind !== 'monster' ? 0 : (up.includes(d.type) ? 200 : 0) - (down.includes(d.type) ? 200 : 0)),
+  canActivate: () => true,
+  resolve: (H, s, link) => {                                   // a new Field Spell replaces your old one
+    for (const c of H.spellTraps(s, link.ctrl)) if (c.uid !== link.uid && H.def(c).sub === 'field') H.destroy(s, c.uid);
+  },
+});
+fieldSpell('forest', 'Forest', 'All Insect, Beast, Plant and Beast-Warrior monsters on the field gain 200 ATK/DEF.', ['Insect', 'Beast', 'Plant', 'Beast-Warrior']);
+fieldSpell('mountain', 'Mountain', 'All Dragon, Winged Beast and Thunder monsters on the field gain 200 ATK/DEF.', ['Dragon', 'Winged Beast', 'Thunder']);
+fieldSpell('sogen', 'Sogen', 'All Warrior and Beast-Warrior monsters on the field gain 200 ATK/DEF.', ['Warrior', 'Beast-Warrior']);
+fieldSpell('umi', 'Umi', 'All Fish, Sea Serpent, Thunder and Aqua monsters on the field gain 200 ATK/DEF; all Machine and Pyro monsters lose 200 ATK/DEF.', ['Fish', 'Sea Serpent', 'Thunder', 'Aqua'], ['Machine', 'Pyro']);
+fieldSpell('wasteland', 'Wasteland', 'All Dinosaur, Zombie and Rock monsters on the field gain 200 ATK/DEF.', ['Dinosaur', 'Zombie', 'Rock']);
+fieldSpell('yami', 'Yami', 'All Fiend and Spellcaster monsters on the field gain 200 ATK/DEF; all Fairy monsters lose 200 ATK/DEF.', ['Fiend', 'Spellcaster'], ['Fairy']);
+
+equipSpell('beast_fangs', 'Beast Fangs', 'Beast', 'Equip only to a Beast monster you control. It gains 300 ATK/DEF.');
+equipSpell('book_of_secret_arts', 'Book of Secret Arts', 'Spellcaster', 'Equip only to a Spellcaster monster you control. It gains 300 ATK/DEF.');
+equipSpell('dark_energy', 'Dark Energy', 'Fiend', 'Equip only to a Fiend monster you control. It gains 300 ATK/DEF.');
+equipSpell('electro_whip', 'Electro-Whip', 'Thunder', 'Equip only to a Thunder monster you control. It gains 300 ATK/DEF.');
+equipSpell('follow_wind', 'Follow Wind', 'Winged Beast', 'Equip only to a Winged Beast monster you control. It gains 300 ATK/DEF.');
+equipSpell('laser_cannon_armor', 'Laser Cannon Armor', 'Insect', 'Equip only to an Insect monster you control. It gains 300 ATK/DEF.');
+equipSpell('machine_conversion_factory', 'Machine Conversion Factory', 'Machine', 'Equip only to a Machine monster you control. It gains 300 ATK/DEF.');
+equipSpell('mystical_moon', 'Mystical Moon', 'Beast-Warrior', 'Equip only to a Beast-Warrior monster you control. It gains 300 ATK/DEF.');
+equipSpell('power_of_kaishin', 'Power of Kaishin', 'Aqua', 'Equip only to an Aqua monster you control. It gains 300 ATK/DEF.');
+equipSpell('raise_body_heat', 'Raise Body Heat', 'Dinosaur', 'Equip only to a Dinosaur monster you control. It gains 300 ATK/DEF.');
+equipSpell('silver_bow_and_arrow', 'Silver Bow and Arrow', 'Fairy', 'Equip only to a Fairy monster you control. It gains 300 ATK/DEF.');
+equipSpell('vile_germs', 'Vile Germs', 'Plant', 'Equip only to a Plant monster you control. It gains 300 ATK/DEF.');
+equipSpell('violet_crystal', 'Violet Crystal', 'Zombie', 'Equip only to a Zombie monster you control. It gains 300 ATK/DEF.');
+
+spell('final_flame', 'Final Flame', 'normal', 'Inflict 600 damage to your opponent.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 600) });
+spell('sparks', 'Sparks', 'normal', 'Inflict 200 damage to your opponent.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 200) });
+spell('goblins_secret_remedy', "Goblin's Secret Remedy", 'normal', 'Gain 600 Life Points.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.heal(s, link.ctrl, 600) });
+spell('red_medicine', 'Red Medicine', 'normal', 'Gain 500 Life Points.', { speed: 1, canActivate: () => true, resolve: (H, s, link) => H.heal(s, link.ctrl, 500) });
+
+const gyMonsters = (H, s, p) => s.players[p].gy.filter((u) => H.def(s.cards[u]).kind === 'monster');
+spell('gravedigger_ghoul', 'Gravedigger Ghoul', 'normal', "Banish up to 2 monsters from your opponent's Graveyard.", {
+  speed: 1,
+  canActivate: (H, s, ctrl) => gyMonsters(H, s, 1 - ctrl).length > 0,
+  resolve: (H, s, link) => { H.ask(s, { player: link.ctrl, kind: 'gy', options: gyMonsters(H, s, 1 - link.ctrl), count: 2, stage: 'banish', link }); },
+  stages: { banish: (H, s, link, picked) => picked.forEach((u) => H.banish(s, u)) },
+});
+
+const faceUpOf = (H, s, kind) => [0, 1].flatMap((p) => H.spellTraps(s, p).filter((c) => c.faceUp && H.def(c).kind === kind).map((c) => c.uid));
+spell('remove_trap', 'Remove Trap', 'normal', 'Target 1 face-up Trap Card on the field; destroy it.', {
+  speed: 1,
+  targets: (H, s) => faceUpOf(H, s, 'trap'),
+  canActivate: (H, s) => faceUpOf(H, s, 'trap').length > 0,
+  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
+});
+spell('stop_defense', 'Stop Defense', 'normal', "Target 1 face-up Defense Position monster your opponent controls; change it to Attack Position.", {
+  speed: 1,
+  targets: (H, s, ctrl) => H.monsters(s, 1 - ctrl).filter((c) => c.faceUp && c.pos === 'def').map((c) => c.uid),
+  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).some((c) => c.faceUp && c.pos === 'def'),
+  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'mz') H.setPosition(s, c.uid, 'atk'); },
+});
+spell('swords_of_revealing_light', 'Swords of Revealing Light', 'normal',
+  "Flip all monsters your opponent controls face-up. This card stays on the field for 3 of your opponent's turns (destroyed at the End Phase of the 3rd); your opponent's monsters cannot declare an attack while it is face-up.", {
+  speed: 1, stays: true,
+  noAttack: true,
+  canActivate: () => true,
+  resolve: (H, s, link) => {
+    for (const c of H.monsters(s, 1 - link.ctrl)) H.reveal(s, c.uid);
+    const me = s.cards[link.uid]; if (me) me.timer = 3;
+  },
+  endPhase: (H, s, c, turnPlayer) => { if (turnPlayer !== c.ctrl && --c.timer <= 0) H.destroy(s, c.uid); },
+});
+
+// ---- Traps ----
+trap('dragon_capture_jar', 'Dragon Capture Jar', 'Change all face-up Dragon monsters on the field to Defense Position. While this card is face-up, they cannot change their battle positions.', {
+  speed: 2, stays: true,
+  lockPos: (d) => d.type === 'Dragon',
+  canActivate: (H, s) => [0, 1].some((p) => H.monsters(s, p).some((c) => c.faceUp && c.pos === 'atk' && H.def(c).type === 'Dragon')),
+  resolve: (H, s) => [0, 1].forEach((p) => H.monsters(s, p).forEach((c) => { if (c.faceUp && H.def(c).type === 'Dragon') H.setPosition(s, c.uid, 'def'); })),
+});
+CARDS.dragon_capture_jar.sub = 'continuous';
+trap('two_pronged_attack', 'Two-Pronged Attack', 'Destroy 2 monsters you control and 1 monster your opponent controls.', {
+  speed: 2,
+  canActivate: (H, s, ctrl) => H.monsters(s, ctrl).length >= 2 && H.monsters(s, 1 - ctrl).length >= 1,
+  resolve: (H, s, link) => {
+    if (H.monsters(s, link.ctrl).length < 2 || !H.monsters(s, 1 - link.ctrl).length) return;
+    H.ask(s, { player: link.ctrl, kind: 'board', options: H.monsters(s, link.ctrl).map((c) => c.uid), count: 2, stage: 'mine', link });
+  },
+  stages: {
+    mine: (H, s, link, picked) => { link.mine = picked; H.ask(s, { player: link.ctrl, kind: 'board', options: H.monsters(s, 1 - link.ctrl).map((c) => c.uid), count: 1, stage: 'theirs', link }); },
+    theirs: (H, s, link, picked) => [...(link.mine || []), ...picked].forEach((u) => { const c = s.cards[u]; if (c && c.loc === 'mz') H.destroy(s, u); }),
+  },
+});
+
+// ---- Effect monsters ----
+monster('armed_ninja', 'Armed Ninja', 1, 300, 300, 'Warrior', 'EARTH', {
+  speed: 1, trigger: 'flip',
+  targets: (H, s) => faceUpOf(H, s, 'spell'),
+  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
+}, 'FLIP: Target 1 face-up Spell Card on the field; destroy it.');
+monster('reaper_of_the_cards', 'Reaper of the Cards', 5, 1380, 1930, 'Fiend', 'DARK', {
+  speed: 1, trigger: 'flip',
+  targets: (H, s) => faceUpOf(H, s, 'trap'),
+  resolve: (H, s, link) => { const c = s.cards[link.target]; if (c && c.loc === 'sz') H.destroy(s, c.uid); },
+}, 'FLIP: Target 1 face-up Trap Card on the field; destroy it.');
+monster('exodia_the_forbidden_one', 'Exodia the Forbidden One', 3, 1000, 1000, 'Spellcaster', 'DARK');
+CARDS.exodia_the_forbidden_one.text = 'If you have this card and "Right Leg", "Left Leg", "Right Arm" and "Left Arm of the Forbidden One" in your hand, you win the Duel.';
+
 // ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
 function deck(spec) {
   const out = [];
@@ -392,7 +495,135 @@ const META = {
  "change_of_heart": {"ygo": 4031928, "rarity": "Super Rare"},
  "bottomless_trap_hole": {"ygo": 29401950, "rarity": "Rare"},
  "legendary_sword": {"ygo": 61854111, "rarity": "Common"},
- "dragon_treasure": {"ygo": 1435851, "rarity": "Common"}
+ "dragon_treasure": {"ygo": 1435851, "rarity": "Common"},
+ "beast_fangs": {
+  "ygo": 46009906,
+  "rarity": "Short Print"
+ },
+ "book_of_secret_arts": {
+  "ygo": 91595718,
+  "rarity": "Short Print"
+ },
+ "dark_energy": {
+  "ygo": 4614116,
+  "rarity": "Short Print"
+ },
+ "electro_whip": {
+  "ygo": 37820550,
+  "rarity": "Common"
+ },
+ "follow_wind": {
+  "ygo": 98252586,
+  "rarity": "Short Print"
+ },
+ "laser_cannon_armor": {
+  "ygo": 77007920,
+  "rarity": "Short Print"
+ },
+ "machine_conversion_factory": {
+  "ygo": 25769732,
+  "rarity": "Short Print"
+ },
+ "mystical_moon": {
+  "ygo": 36607978,
+  "rarity": "Short Print"
+ },
+ "power_of_kaishin": {
+  "ygo": 77027445,
+  "rarity": "Short Print"
+ },
+ "raise_body_heat": {
+  "ygo": 51267887,
+  "rarity": "Short Print"
+ },
+ "silver_bow_and_arrow": {
+  "ygo": 1557499,
+  "rarity": "Short Print"
+ },
+ "vile_germs": {
+  "ygo": 39774685,
+  "rarity": "Short Print"
+ },
+ "violet_crystal": {
+  "ygo": 15052462,
+  "rarity": "Short Print"
+ },
+ "final_flame": {
+  "ygo": 73134082,
+  "rarity": "Rare"
+ },
+ "sparks": {
+  "ygo": 76103675,
+  "rarity": "Common"
+ },
+ "goblins_secret_remedy": {
+  "ygo": 11868825,
+  "rarity": "Rare"
+ },
+ "red_medicine": {
+  "ygo": 38199696,
+  "rarity": "Common"
+ },
+ "gravedigger_ghoul": {
+  "ygo": 82542267,
+  "rarity": "Rare"
+ },
+ "remove_trap": {
+  "ygo": 51482758,
+  "rarity": "Common"
+ },
+ "stop_defense": {
+  "ygo": 63102017,
+  "rarity": "Rare"
+ },
+ "swords_of_revealing_light": {
+  "ygo": 72302403,
+  "rarity": "Super Rare"
+ },
+ "forest": {
+  "ygo": 87430998,
+  "rarity": "Common"
+ },
+ "mountain": {
+  "ygo": 50913601,
+  "rarity": "Common"
+ },
+ "sogen": {
+  "ygo": 86318356,
+  "rarity": "Common"
+ },
+ "umi": {
+  "ygo": 22702055,
+  "rarity": "Common"
+ },
+ "wasteland": {
+  "ygo": 23424603,
+  "rarity": "Common"
+ },
+ "yami": {
+  "ygo": 59197169,
+  "rarity": "Common"
+ },
+ "dragon_capture_jar": {
+  "ygo": 50045299,
+  "rarity": "Rare"
+ },
+ "two_pronged_attack": {
+  "ygo": 83887306,
+  "rarity": "Rare"
+ },
+ "armed_ninja": {
+  "ygo": 9076207,
+  "rarity": "Rare"
+ },
+ "reaper_of_the_cards": {
+  "ygo": 33066139,
+  "rarity": "Rare"
+ },
+ "exodia_the_forbidden_one": {
+  "ygo": 33396948,
+  "rarity": "Ultra Rare"
+ }
 };
 for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);
 

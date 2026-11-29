@@ -6,14 +6,15 @@ import * as DL from './decklib.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pic = (key, kind) => `https://images.ygoprodeck.com/images/${kind}/${CARDS[key].ygo}.jpg`;
+const picY = (ygo, kind) => `https://images.ygoprodeck.com/images/${kind}/${ygo}.jpg`;
+const pic = (key, kind) => picY(CARDS[key].ygo, kind);
 const pref = {
   get(k, d) { try { return localStorage.getItem('yugioh.' + k) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('yugioh.' + k, v); } catch (e) { /* private window */ } },
 };
 const PAGE = 96;
 
-export function initDeckUI() {
+export function initDeckUI({ loadJson = (u) => fetch(u).then((r) => r.json()) } = {}) {
   const store = new DL.DeckStore();
   const presets = DL.presetDecks().filter((d) => DL.validateDeck(d.cards).ok);
   let users = store.list();
@@ -80,28 +81,36 @@ export function initDeckUI() {
   function refresh() { users = store.list(); if (!byId(mineId)) mineId = presets[0].id; if (oppId !== 'surprise' && !byId(oppId)) oppId = 'surprise'; renderRail(); renderOpp(); }
 
   // ---- the builder -----------------------------------------------------------------------------------------------------------
-  const B = { id: null, name: '', cards: [], base: null, kind: 'all', type: 'all', q: '', limit: PAGE, dirty: false, list: [] };
+  const B = { id: null, name: '', cards: [], base: null, kind: 'all', type: 'all', q: '', limit: PAGE, dirty: false, list: [], scope: 'playable', set: 'all' };
   const counts = () => { const n = {}; for (const k of B.cards) n[k] = (n[k] || 0) + 1; return n; };
   const typesInPool = () => [...new Set(DL.cardsList().filter((c) => c.kind === 'monster').map((c) => c.type))].sort();
 
+  // One row per card shown: { key (the playable card or null), id (card number), name, kind, why (when it can't be played yet) }.
   function pool() {
-    const q = B.q.trim().toLowerCase();
-    return DL.cardsList().filter((c) => (B.kind === 'all' || c.kind === B.kind) && (B.type === 'all' || c.type === B.type) && (!q || c.name.toLowerCase().includes(q)))
-      .sort((a, b) => (a.kind === 'monster' ? 0 : 1) - (b.kind === 'monster' ? 0 : 1) || (b.atk || 0) - (a.atk || 0) || a.name.localeCompare(b.name));
+    const q = B.q.trim().toLowerCase(), inSet = B.set !== 'all' && DL.ALL.sets[B.set] ? new Set(DL.ALL.sets[B.set].ids) : null;
+    const everything = B.scope === 'all' && DL.ALL.cards;
+    let rows;
+    if (everything) rows = DL.ALL.cards.map((c) => ({ key: c.key, id: c.id, name: c.name, kind: c.kind, why: c.why, atk: c.key ? CARDS[c.key].atk || 0 : -1 }));
+    else rows = DL.cardsList().map((c) => ({ key: c.id, id: c.ygo, name: c.name, kind: c.kind, why: '', atk: c.atk || 0 }));
+    return rows.filter((r) => (B.kind === 'all' || r.kind === B.kind) && (!q || r.name.toLowerCase().includes(q)) && (!inSet || inSet.has(r.id))
+        && (B.type === 'all' || (r.key && CARDS[r.key].type === B.type)))
+      .sort((a, b) => (!!b.key - !!a.key) || (a.kind === 'monster' ? 0 : 1) - (b.kind === 'monster' ? 0 : 1) || b.atk - a.atk || a.name.localeCompare(b.name));
   }
-  function tile(k, fromPool) {
-    const c = CARDS[k], t = document.createElement('div');
-    t.className = 'tile'; t.dataset.k = k; t.title = c.name;
-    t.style.backgroundImage = `url(${pic(k, 'cards_small')})`;
-    t.innerHTML = `<span class="nm">${esc(c.name)}</span><span class="badge"></span>`;
-    const im = new Image(); im.onerror = () => t.classList.add('noimg'); im.src = pic(k, 'cards_small');
-    t.addEventListener('click', () => (fromPool ? add(k, t) : remove(k)));
-    t.addEventListener('pointerenter', () => preview(k));
+  function tile(row, fromPool) {
+    const k = typeof row === 'string' ? row : row.key, t = document.createElement('div');
+    const c = k ? CARDS[k] : row, small = k ? pic(k, 'cards_small') : picY(row.id, 'cards_small');
+    t.className = 'tile' + (k ? '' : ' locked'); t.dataset.k = k || ''; t.title = k ? c.name : `${c.name}: ${row.why}`;
+    t.style.backgroundImage = `url(${small})`;
+    t.innerHTML = `<span class="nm">${esc(c.name)}</span><span class="badge"></span>${k ? '' : '<span class="soon">Not yet</span>'}`;
+    const im = new Image(); im.onerror = () => t.classList.add('noimg'); im.src = small;
+    t.addEventListener('click', () => { if (!k) { toast(`${c.name}: ${row.why}`); preview(row); } else if (fromPool) add(k, t); else remove(k); });
+    t.addEventListener('pointerenter', () => preview(k || row));
     return t;
   }
   function badges() {
     const n = counts();
     for (const t of document.querySelectorAll('#poolGrid .tile, #deckGrid .tile')) {
+      if (!t.dataset.k) continue;
       const c = n[t.dataset.k] || 0, bd = t.querySelector('.badge');
       bd.textContent = c ? '×' + c : ''; bd.style.display = c ? '' : 'none'; bd.classList.toggle('max', c >= DL.MAX_COPIES);
     }
@@ -111,7 +120,7 @@ export function initDeckUI() {
     if (reset) { B.list = pool(); B.limit = PAGE; grid.innerHTML = ''; }
     const from = grid.children.length, to = Math.min(B.list.length, B.limit);
     const frag = document.createDocumentFragment();
-    for (let i = from; i < to; i++) frag.appendChild(tile(B.list[i].id, true));
+    for (let i = from; i < to; i++) frag.appendChild(tile(B.list[i], true));
     grid.appendChild(frag);
     $('poolMore').style.display = B.list.length > to ? 'block' : 'none';
     if (!B.list.length) grid.innerHTML = '<div class="empty">No cards match.</div>';
@@ -149,10 +158,15 @@ export function initDeckUI() {
   }
   function remove(k) { const i = B.cards.indexOf(k); if (i >= 0) { B.cards.splice(i, 1); B.dirty = true; renderDeck(); } }
   function preview(k) {
+    if (k && typeof k === 'object') {                                    // a card the duel cannot play yet
+      $('pvBig').style.backgroundImage = `url(${picY(k.id, 'cards')})`;
+      $('pvName').textContent = k.name; $('pvLine').textContent = 'Not playable yet'; $('pvText').textContent = k.why.charAt(0).toUpperCase() + k.why.slice(1) + '.';
+      return;
+    }
     const c = CARDS[k];
     $('pvBig').style.backgroundImage = `url(${pic(k, 'cards')})`;
     $('pvName').textContent = c.name;
-    $('pvLine').textContent = c.kind === 'monster' ? `${c.attr} · ${c.type} · Level ${c.level} · ATK ${c.atk} / DEF ${c.def}` : (c.kind === 'spell' ? (c.sub === 'quick' ? 'Quick-Play Spell' : c.sub === 'equip' ? 'Equip Spell' : 'Spell') : 'Trap');
+    $('pvLine').textContent = c.kind === 'monster' ? `${c.attr} · ${c.type} · Level ${c.level} · ATK ${c.atk} / DEF ${c.def}` : (c.kind === 'spell' ? ({ quick: 'Quick-Play Spell', equip: 'Equip Spell', field: 'Field Spell' }[c.sub] || 'Spell') : (c.sub === 'continuous' ? 'Continuous Trap' : 'Trap'));
     $('pvText').textContent = c.text || (c.kind === 'monster' ? 'A Normal Monster.' : '');
   }
   function renderFilters() {
@@ -162,6 +176,23 @@ export function initDeckUI() {
       b.addEventListener('click', () => { B.kind = id; if (id === 'spell' || id === 'trap') B.type = 'all'; renderFilters(); renderPool(); });
       kinds.appendChild(b);
     }
+    const scope = $('bScope'); scope.innerHTML = '';
+    const sp = (label, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pill' + (on ? ' sel' : ''); b.textContent = label; b.addEventListener('click', fn); scope.appendChild(b); };
+    sp('Playable', B.scope === 'playable', () => { B.scope = 'playable'; renderFilters(); renderPool(); });
+    sp(DL.ALL.cards ? `Everything (${DL.ALL.cards.length.toLocaleString()})` : 'Everything', B.scope === 'all', async () => {
+      B.scope = 'all'; renderFilters();
+      if (!DL.ALL.cards) { $('bSetInfo').textContent = 'Loading every card…'; try { await DL.loadAll(loadJson); } catch (e) { B.scope = 'playable'; toast('Could not load the full card list'); } }
+      renderFilters(); renderPool();
+    });
+    for (const [code, set] of [['all', null], ...Object.entries(DL.ALL.sets)]) {
+      sp(set ? set.name : 'All sets', B.set === code, async () => {
+        B.set = code;
+        if (code !== 'all' && !DL.ALL.cards) { try { await DL.loadAll(loadJson); } catch (e) { toast('Could not load the set lists'); B.set = 'all'; } }
+        renderFilters(); renderPool();
+      });
+    }
+    const info = $('bSetInfo'), prog = B.set !== 'all' && DL.ALL.cards ? DL.setProgress(B.set) : null;
+    info.textContent = prog ? `${prog.name}: ${prog.playable} of ${prog.total} cards playable` + (prog.missing.length ? ` · still to do: ${prog.missing.map((m) => m.name).slice(0, 12).join(', ')}${prog.missing.length > 12 ? '…' : ''}` : ' · complete!') : '';
     const types = $('bTypes'); types.innerHTML = '';
     if (B.kind === 'spell' || B.kind === 'trap') return;
     for (const t of ['all', ...typesInPool()]) {
@@ -177,8 +208,9 @@ export function initDeckUI() {
     $('bName').value = B.name; $('bSearch').value = '';
     $('builder').dataset.tab = window.innerWidth <= 900 ? 'pool' : 'deck';
     $('builder').classList.add('open');
+    if (!Object.keys(DL.ALL.sets).length) loadJson('./data/sets.json').then((s) => { DL.ALL.sets = s; renderFilters(); }).catch(() => {});
     renderFilters(); renderPool(); renderDeck();
-    const first = B.cards[0] || (B.list[0] && B.list[0].id); if (first) preview(first);
+    const first = B.cards[0] || (B.list[0] && B.list[0].key); if (first) preview(first);
     $('builder').scrollTop = 0;
   }
   function closeBuilder() {

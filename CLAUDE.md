@@ -46,6 +46,14 @@ covers the app. Read the relevant one before changing it.
   (big card + text + the `where: "popup"` menu items from `itemsFor()`); picking something that needs a target closes it
   (`ui.mode` set → popup steps aside). Opponent cards get Close only. Tests: `node --test tests/*.test.mjs` (the directory form
   `tests/` does not work), `tools/e2e-decks.mjs`, scenarios L (popup) and M (showcase/Continue/Last move) in `tools/e2e-duel.mjs`.
+  **Set-by-set plan** (the user chose "complete a set at a time, oldest first"; Legend of Blue Eyes is done except the Extra Deck
+  cards): `data/allcards.json` (every card, `[id, name, code]`), `data/sets.json` (`SETS` in `tools/update-vanilla.py`) and
+  `DL.setProgress(code)` show what's missing. **A card's `ygo` must be its MAIN id from allcards.json, not an alt-art id** (the
+  cardset query returns the printing's art id, e.g. Final Flame 73134081 vs main 73134082; `tests/lob.test.mjs` audits ids and
+  names). Effect flags the engine understands: `stays` (stays on the field after resolving), `field(def) → ±ATK/DEF` (Field Spells,
+  recomputed on every event into `fMod`), `noAttack`, `lockPos(def)`, `endPhase(H,s,card,turnPlayer)`; helpers `H.setPosition`,
+  `H.reveal`; `s.choice.kind` may be `hand|deck|gy|board` (`gy` opens the opponent's Graveyard list). Exodia: `checkWin`
+  (`winReason: 'exodia'`). Next sets: add to `SETS`, script their cards in batches with tests, add decks in `decklib.js` (`LOB_DECKS`).
   In e2e scripts menu buttons fade in: use `waitBtn`, and don't edit files while a suite runs (the page is served live).
 
 ## Environment setup (cloud container)

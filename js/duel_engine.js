@@ -37,15 +37,26 @@ function shuffle(s, arr) {
 }
 const other = (p) => 1 - p;
 export const def = (c) => CARDS[c.id];
-export const atk = (c) => (CARDS[c.id].atk || 0) + (c.atkMod || 0);      // (equips change atkMod / defMod)
-export const dfn = (c) => (CARDS[c.id].def || 0) + (c.defMod || 0);
+export const atk = (c) => Math.max(0, (CARDS[c.id].atk || 0) + (c.atkMod || 0) + (c.fMod || 0));      // (equips change atkMod / defMod; Field Spells fMod)
+export const dfn = (c) => Math.max(0, (CARDS[c.id].def || 0) + (c.defMod || 0) + (c.fMod || 0));
 const freeIdx = (arr) => arr.findIndex((u) => u == null);
 const freeCount = (arr) => arr.filter((u) => u == null).length;
 export const monsters = (s, p) => s.players[p].mz.filter((u) => u != null).map((u) => s.cards[u]);
 export const spellTraps = (s, p) => s.players[p].sz.filter((u) => u != null).map((u) => s.cards[u]);
 export const freeMZ = (s, p) => freeCount(s.players[p].mz);
 const tributesNeeded = (level) => (level <= 4 ? 0 : level <= 6 ? 1 : 2);
-export function emit(s, ev) { s.events.push(ev); }
+export function emit(s, ev) { s.events.push(ev); refreshFields(s); }
+/** Field Spells (Forest, Umi, ...) raise or lower the ATK/DEF of every monster of certain types while they are face up. */
+function refreshFields(s) {
+  const fields = [];
+  for (const p of [0, 1]) for (const u of s.players[p].sz) { const c = u != null && s.cards[u]; if (c && c.faceUp && CARDS[c.id].effect && CARDS[c.id].effect.field) fields.push(CARDS[c.id].effect.field); }
+  for (const p of [0, 1]) for (const u of s.players[p].mz) {
+    const c = u != null && s.cards[u];
+    if (c) c.fMod = c.faceUp ? fields.reduce((n, f) => n + (f(CARDS[c.id]) || 0), 0) : 0;
+  }
+}
+/** Is a face-up Spell/Trap on the field whose effect has this flag (a lock like "cannot attack")? [test] gets the effect and its card. */
+const locks = (s, flag, test = () => true) => [0, 1].some((p) => spellTraps(s, p).some((c) => c.faceUp && CARDS[c.id].effect && CARDS[c.id].effect[flag] && test(CARDS[c.id].effect, c)));
 
 // ---- moving cards -------------------------------------------------------------------------------------------------
 function detach(s, c) {
@@ -56,7 +67,7 @@ function detach(s, c) {
   }
   if (c.loc === 'mz') {                                        // a monster leaving: its Equip Cards go too
     for (const p of [0, 1]) for (const u of s.players[p].sz) if (u != null && s.cards[u].equippedTo === c.uid) { s.cards[u].equippedTo = null; sendToGy(s, u, 'equip'); }
-    c.atkMod = 0; c.defMod = 0;
+    c.atkMod = 0; c.defMod = 0; c.fMod = 0;
   }
   const own = s.players[c.owner];
   const ctl = s.players[c.ctrl];
@@ -106,11 +117,27 @@ export function toHand(s, uid) {
 }
 export function banish(s, uid) {
   const c = s.cards[uid];
-  if (!c || (c.loc !== 'mz' && c.loc !== 'sz')) return false;
+  if (!c || (c.loc !== 'mz' && c.loc !== 'sz' && c.loc !== 'gy')) return false;
   const from = c.loc, ctrl = c.ctrl, zone = c.zone;
   detach(s, c); attach(s, c, 'banish');
   c.faceUp = true;
   emit(s, { t: 'banish', uid, owner: c.owner, from, ctrl, zone });
+  return true;
+}
+/** Change a face-up monster's battle position (an effect, so it does not use up the player's own position change). */
+export function setPosition(s, uid, pos) {
+  const c = s.cards[uid];
+  if (!c || c.loc !== 'mz' || !c.faceUp || c.pos === pos) return false;
+  c.pos = pos;
+  emit(s, { t: 'changePos', uid, p: c.ctrl, pos });
+  return true;
+}
+/** Turn a face-down monster face up without Flip Summoning it (no Flip effect). */
+export function reveal(s, uid) {
+  const c = s.cards[uid];
+  if (!c || c.loc !== 'mz' || c.faceUp) return false;
+  c.faceUp = true;
+  emit(s, { t: 'flip', uid, p: c.ctrl, kind: 'reveal' });
   return true;
 }
 /** Equip [equipUid] (a Spell on the field) to the monster [targetUid]: +atkMod/+defMod until either leaves. */
@@ -199,8 +226,15 @@ export function specialSummon(s, uid, p, pos = 'atk') {
 function setWinner(s, w, why) {
   if (s.winner == null) { s.winner = w; s.winReason = why; emit(s, { t: 'win', winner: w, reason: why }); }
 }
+const EXODIA = [33396948, 8124921, 44519536, 70903634, 7902349];       // Exodia the Forbidden One + the four limbs
+function holdsExodia(s, p) {
+  const have = new Set(s.players[p].hand.map((u) => CARDS[s.cards[u].id].ygo));
+  return EXODIA.every((y) => have.has(y));
+}
 function checkWin(s) {
   if (s.winner != null) return;
+  const ex = [s.turnPlayer, other(s.turnPlayer)].find((p) => holdsExodia(s, p));
+  if (ex != null) { setWinner(s, ex, 'exodia'); return; }
   const a = s.players[0].lp <= 0, b = s.players[1].lp <= 0;
   if (a && b) setWinner(s, -1, 'lp');
   else if (a) setWinner(s, 1, 'lp');
@@ -208,7 +242,7 @@ function checkWin(s) {
 }
 
 // What the cards' effect code is allowed to call.
-export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand };
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, def, atk, dfn, discard, toHand, banish, equip, takeControl, ask, searchToHand, setPosition, reveal };
 
 // ---- creating a duel ----------------------------------------------------------------------------------------------
 export function createDuel({ decks, seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
@@ -227,6 +261,7 @@ export function createDuel({ decks, seed = 1, first = 0, handSize = 5, shuffleDe
     if (shuffleDecks) shuffle(s, s.players[p].deck);
   }
   for (const p of [0, 1]) draw(s, p, handSize);
+  checkWin(s);
   s.turnPlayer = other(first); // startTurn flips it back to `first`
   startTurn(s);
   settle(s);
@@ -316,11 +351,11 @@ export function legalActions(s) {
     }
     for (const c of spellTraps(s, p)) if (!c.faceUp && def(c).kind === 'spell') out.push(...activationsFor(s, p, c, null, 1));
     for (const c of monsters(s, p)) {
-      if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn) out.push({ type: 'changePos', uid: c.uid });
+      if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn && !locks(s, 'lockPos', (e) => e.lockPos(def(c)))) out.push({ type: 'changePos', uid: c.uid });
       if (!c.faceUp && c.setTurn < s.turn && !c.posChanged) out.push({ type: 'flipSummon', uid: c.uid });
     }
   }
-  if (s.phase === 'battle' && s.turn > 1) {
+  if (s.phase === 'battle' && s.turn > 1 && !locks(s, 'noAttack', (e, c) => c.ctrl !== p)) {
     const targets = monsters(s, other(p));
     for (const c of monsters(s, p)) {
       if (!c.faceUp || c.pos !== 'atk' || c.attacked) continue;
@@ -420,6 +455,7 @@ function endTurn(s) {
   s.phase = 'end';
   emit(s, { t: 'phase', phase: 'end', p });
   giveBack(s);                                                   // monsters taken "until the End Phase" go home
+  for (const q of [0, 1]) for (const c of spellTraps(s, q)) if (c.faceUp && def(c).effect && def(c).effect.endPhase) def(c).effect.endPhase(H, s, c, p);
   if (s.players[p].hand.length > HAND_LIMIT) { s.discarding = true; return; }
   nextTurn(s);
 }
@@ -481,6 +517,7 @@ function finalizeLink(s, link) {
   const c = s.cards[link.uid];
   if (c.loc !== 'sz' || !c.faceUp) return;
   if (def(c).sub === 'equip' && c.equippedTo != null) return;    // an Equip Card stays on the field while it has a monster
+  if (def(c).effect.stays) return;                                // Field Spells and Continuous cards stay
   sendToGy(s, c.uid, 'spent');
 }
 function finishChoice(s) {

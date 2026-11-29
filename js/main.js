@@ -1314,7 +1314,7 @@ let decksUI = null;                                      // the deck screens (ca
 async function init() {
   // every plain Normal Monster is playable: load the list, then show the decks
   try { await loadVanilla((u) => fetch(u).then((r) => r.json())); } catch (e) { console.warn("card list not loaded:", e.message); }
-  decksUI = initDeckUI();
+  decksUI = initDeckUI({ loadJson: (u) => fetch(u).then((r) => r.json()) });
   $("modePacks").addEventListener("click", () => setActivity("packs"));
   $("modeDuel").addEventListener("click", () => setActivity("duel"));
   const wanted = params.get("mode");

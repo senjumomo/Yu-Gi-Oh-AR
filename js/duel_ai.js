@@ -33,7 +33,17 @@ export function chooseAction(s) {
       if (id === 'fissure' && oppUp.length) return a;
       if (id === 'heavy_storm' && spellTraps(s, 1 - p).length > spellTraps(s, p).length) return a;
       if (id === 'dian_keto' && me.lp <= 6500) return a;
-      if (id === 'hinotama' && (opp.lp <= 2500 || me.hand.length > 6)) return a;
+      if (/^(hinotama|final_flame|sparks)$/.test(id) && (opp.lp <= 2500 || me.hand.length > 6)) return a;
+      if (/^(goblins_secret_remedy|red_medicine)$/.test(id) && me.lp <= 6500) return a;
+      if (id === 'gravedigger_ghoul' && s.players[1 - p].gy.filter((u) => def(s.cards[u]).kind === 'monster').length >= 2) return a;
+      if (id === 'remove_trap' && s.cards[a.target].ctrl !== p) return a;
+      if (id === 'stop_defense' && s.phase === 'main1' && s.turn > 1 && myMons.some((m) => m.faceUp && m.pos === 'atk' && atk(m) > dfn(s.cards[a.target]))) return a;
+      if (id === 'swords_of_revealing_light' && oppMons.length && oppMons.reduce((m, c) => Math.max(m, seenAtk(c)), 0) >= myMons.reduce((m, c) => Math.max(m, atk(c)), 0)) return a;
+      if (def(s.cards[a.uid]).sub === 'field') {                                  // a Terrain card: only if it helps us more than them
+        const f = def(s.cards[a.uid]).effect.field;
+        const net = (list) => list.reduce((n, c) => n + f(def(c)), 0);
+        if (net(myMons) - net(oppMons) > 0) return a;
+      }
       if (id === 'graceful_charity' && me.hand.length <= 6) return a;
       if (id === 'card_destruction' && me.hand.length <= 2 && opp.hand.length >= 3) return a;
     }
@@ -47,7 +57,7 @@ export function chooseAction(s) {
       }
     }
     // Equip the strongest monster it can
-    const eq = acts.filter((x) => x.type === 'activate' && /^(legendary_sword|dragon_treasure)$/.test(nameOf(s, x.uid)));
+    const eq = acts.filter((x) => x.type === 'activate' && def(s.cards[x.uid]).sub === 'equip');
     if (eq.length) return eq.sort((a, b) => atk(s.cards[b.target]) - atk(s.cards[a.target]))[0];
     const reborn = acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'monster_reborn');
     if (reborn.length) {
@@ -138,11 +148,19 @@ function chooseResponse(s, p, acts) {
       const power = atk(attacker);
       const theirAtkMons = monsters(s, 1 - p).filter((c) => c.pos === 'atk');
       if (id === 'mirror_force' && (theirAtkMons.length >= 2 || power >= 1800)) return a;
+      if (id === 'two_pronged_attack') {                                           // costs two of ours: only for a big threat
+        const mine = monsters(s, p).map((c) => atk(c)).sort((x, y) => x - y);
+        if (power >= 2000 && mine[0] + mine[1] < power) return a;
+      }
       if (id === 'sakuretsu_armor' && power >= 1500) return a;
       if (id === 'magic_cylinder' && power >= 1200) return a;
       if (id === 'negate_attack' && (power >= 1800 || me.lp <= power + 1000)) return a;
     }
     if (trig && trig.kind === 'summoned' && !s.chain.length && (id === 'trap_hole' || id === 'bottomless_trap_hole')) return a;
+    if (id === 'dragon_capture_jar' && !s.chain.length) {
+      const dr = (list) => list.filter((c) => c.faceUp && c.pos === 'atk' && def(c).type === 'Dragon').length;
+      if (dr(monsters(s, 1 - p)) > dr(monsters(s, p))) return a;
+    }
   }
   return pass;
 }

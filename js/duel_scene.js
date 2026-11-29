@@ -352,7 +352,7 @@ export function createDuelScene(env) {
     if (!dc) return null;
     const def = dc.def, known = dc.v.faceUp || dc.owner === 0 || dc.v.loc === "gy";
     if (!known) return { known: false, dc, name: "Face-down card", line: dc.v.loc === "hand" ? "In the opponent's hand" : "Set by the opponent", stats: "", text: "" };
-    const line = def.kind === "monster" ? `${def.attr} · ${def.type} · Level ${def.level}` : `${def.kind === "spell" ? (def.sub === "quick" ? "Quick-Play Spell" : def.sub === "equip" ? "Equip Spell" : "Spell") : "Trap"} · ${def.rarity}`;
+    const line = def.kind === "monster" ? `${def.attr} · ${def.type} · Level ${def.level}` : `${kindName(def)} · ${def.rarity}`;
     const ec = s.cards[uid];
     const bonus = (cur, base) => (cur === base ? "" : ` (${cur > base ? "+" : ""}${cur - base})`);
     const stats = def.kind === "monster" ? `ATK ${atkOf(ec)}${bonus(atkOf(ec), def.atk)}   DEF ${dfnOf(ec)}${bonus(dfnOf(ec), def.def)}` : "";
@@ -402,6 +402,7 @@ export function createDuelScene(env) {
   showGroup.add(showcase, showText);
   root.add(showGroup);
   let showcaseT = 0, lastShow = null;
+  const kindName = (def) => def.kind === "spell" ? ({ quick: "Quick-Play Spell", equip: "Equip Spell", field: "Field Spell" }[def.sub] || "Spell") : def.sub === "continuous" ? "Continuous Trap" : "Trap";
   const KIND = { spell: "Spell", trap: "Trap", monster: "Monster effect" };
   function showShowcase(dc, dur = 1.0, p = null, verb = "activates") {
     const f = dc.f, m = showcase.material;
@@ -410,7 +411,7 @@ export function createDuelScene(env) {
     f.mats.add(m);
     showGroup.visible = true; showcaseT = dur; showGroup.scale.setScalar(0.3); showcase.material.opacity = 0;
     if (p != null) {
-      const sub = dc.def.kind === "spell" ? (dc.def.sub === "quick" ? "Quick-Play Spell" : dc.def.sub === "equip" ? "Equip Spell" : "Spell") : dc.def.kind === "trap" ? "Trap" : "Monster effect";
+      const sub = dc.def.kind === "monster" ? "Monster effect" : kindName(dc.def);
       showText.userData.redraw({ who: `${p === 0 ? "You" : "Opponent"} ${verb}`, name: dc.def.name, line: sub, text: dc.def.text || "", color: p === 0 ? UI.THEME.gold : UI.THEME.pink });
       showText.visible = true;
     } else showText.visible = false;
@@ -750,7 +751,14 @@ export function createDuelScene(env) {
         showShowcase(dc, 1.6, null); showText.visible = false;
         await sleep(1.6); break;
       }
-      case "win": break;
+      case "win": {
+        if (ev.reason === "exodia") {
+          const ex = s.players[ev.winner].hand.find((u) => CARDS[s.cards[u].id].ygo === 33396948), dc = ex != null && dcs.get(ex);
+          sfx("shimmer", 0.8, 0.8);
+          if (dc) { say(`${ev.winner === 0 ? "You" : "Opponent"} hold all five pieces of Exodia!`); showShowcase(dc, 3, ev.winner, "wins with"); await sleep(3); }
+        }
+        break;
+      }
     }
   }
   let lastSource = "";                                // what caused the latest damage, so the life points don't just drop
@@ -841,6 +849,8 @@ export function createDuelScene(env) {
       const ch = m.choice, src = ch.uid != null ? dcs.get(ch.uid)?.def.name : "", left = ch.count - ch.picked.length;
       if (ch.kind === "hand") return [`${src}: discard ${left} card${left === 1 ? "" : "s"}`, "Tap a card in your hand"];
       if (ch.kind === "deck") return [`${src}: pick a card from your Deck`, "It is added to your hand"];
+      if (ch.kind === "gy") return [`${src}: banish ${left === 1 ? "a monster" : left + " monsters"} from their Graveyard`, "Tap a card in the list"];
+      if (ch.kind === "board") return [`${src}: choose ${left} monster${left === 1 ? "" : "s"}`, "Tap a highlighted monster"];
       return [`${src}: choose a target`, "Tap a highlighted monster"];
     }
     if (m && m.kind === "tribute") return [`Choose ${m.need - m.chosen.length} monster${m.need - m.chosen.length === 1 ? "" : "s"} to Tribute`, "Tap your monsters on the field"];
@@ -867,6 +877,7 @@ export function createDuelScene(env) {
       ui.sel = null;
       ui.mode = { kind: "choice", choice: ch, options: ch.options.filter((u) => !ch.picked.includes(u)) };
       if (ch.kind === "deck" && !ui.viewer) openViewer(0, 0, ui.mode.options, "Your Deck");
+      if (ch.kind === "gy" && !ui.viewer) openViewer(1, 0, ui.mode.options, "Opponent's Graveyard");
     } else if (ui.mode?.kind === "choice") ui.mode = null;
     if (ui.sel != null && !ui.legal.some((a) => a.uid === ui.sel) && !ui.mode) ui.sel = null;
     if (ui.mode || ui.moveMat || holding) ui.popup = null;                       // picking a target needs the field: the popup steps aside
@@ -1032,7 +1043,7 @@ export function createDuelScene(env) {
     showBanner(draw ? "DRAW" : mine ? "VICTORY" : "DEFEAT", draw ? UI.THEME.blue : mine ? UI.THEME.gold : UI.THEME.red, 99);
     if (mine) { burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("win"); }
     else { sfx("shimmer", 0.5, 0.6); env.sound.ui(draw ? "back" : "lose"); }
-    setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", s.winReason === "deckout" ? "A deck ran out of cards" : "");
+    setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", s.winReason === "deckout" ? "A deck ran out of cards" : s.winReason === "exodia" ? "Exodia the Forbidden One: all five pieces in hand" : "");
     setButtons([{ where: "center", text: "Rematch", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined, first: 1 - s.first }) },
       { where: "center", text: "Back to menu", run: () => env.leave() }]);
     self.over = true;

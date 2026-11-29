@@ -43,6 +43,28 @@ for (let i = 0; i < 4; i++) await h.page.click(`#poolGrid .tile[data-k="${dm}"]`
 const copies = await D((k) => (document.querySelector(`#deckGrid .tile[data-k="${k}"] .badge`) || {}).textContent, dm);
 ok(copies === "×3", `a card stops at 3 copies (${copies})`);
 ok(await D(() => document.getElementById("bCount").textContent.startsWith("42")), "the count follows (42 cards)");
+// "Everything": every card that exists is listed, the ones the duel can't play yet are greyed out; a set shows how complete it is
+await h.page.fill("#bSearch", "");
+await h.page.click("#bScope .pill:nth-child(2)");
+await h.wait(() => /Everything \(1\d,\d{3}\)/.test(document.querySelector("#bScope .pill:nth-child(2)").textContent), null, "every card to load", 60000);
+await h.page.fill("#bSearch", "Gaia the Dragon Champion");
+await h.wait(() => !!document.querySelector("#poolGrid .tile.locked"), null, "a greyed-out card", 20000);
+const gaia = await D(() => { const t = document.querySelector("#poolGrid .tile.locked"); return { title: t.title, soon: !!t.querySelector(".soon") }; });
+ok(/Gaia the Dragon Champion/.test(gaia.title) && gaia.soon && /Extra Deck/.test(gaia.title), `an unplayable card is shown greyed out with the reason (${gaia.title})`);
+await h.page.click("#poolGrid .tile.locked");
+ok(await D(() => /Extra Deck/.test(document.querySelector(".toast").textContent) && document.getElementById("pvLine").textContent === "Not playable yet"), "tapping it says why instead of adding it");
+await h.page.fill("#bSearch", "Blue-Eyes White Dragon");
+await h.wait(() => [...document.querySelectorAll("#poolGrid .tile")].some((t) => t.title === "Blue-Eyes White Dragon"), null, "Blue-Eyes in the list", 20000);
+ok(await D(() => !document.querySelector('#poolGrid .tile[title="Blue-Eyes White Dragon"]').classList.contains("locked")), "a playable card is not greyed out");
+await h.page.fill("#bSearch", "");
+await h.wait(() => [...document.querySelectorAll("#bScope .pill")].some((b) => /Legend of Blue Eyes/.test(b.textContent)), null, "the set chip", 20000);
+await D(() => [...document.querySelectorAll("#bScope .pill")].find((b) => /Legend of Blue Eyes/.test(b.textContent)).click());
+await h.wait(() => /of 126 cards playable/.test(document.getElementById("bSetInfo").textContent), null, "the set progress", 30000);
+const lob = await D(() => document.getElementById("bSetInfo").textContent);
+ok(/1(1[2-9]|2\d) of 126/.test(lob) || /126 of 126/.test(lob), "the Legend of Blue Eyes set shows how much of it is playable: " + lob.slice(0, 90));
+await h.shot("1b-set-progress");
+await D(() => [...document.querySelectorAll("#bScope .pill")].find((b) => b.textContent === "All sets").click());
+await h.page.click("#bScope .pill:nth-child(1)"); await h.sleep(300);
 await h.page.fill("#bName", "My Warrior Magic");
 await h.page.click("#bDup");
 await h.wait(() => document.querySelector(".dk.sel b")?.textContent === "My Warrior Magic", null, "the saved deck to appear", 20000);

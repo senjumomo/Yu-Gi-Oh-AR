@@ -86,6 +86,11 @@
   .tile .badge.max { background: linear-gradient(135deg, var(--gold), var(--pink)); color: var(--ink); }
   .tile .nm { position: absolute; inset: auto 0 0 0; padding: 14px 5px 4px; font-size: 10px; line-height: 1.1; background: linear-gradient(transparent, rgba(0,0,0,0.85)); border-radius: 0 0 6px 6px; display: none; }
   .tile.noimg .nm { display: block; }
+  .tile.locked { filter: grayscale(1) brightness(0.55); }
+  .tile.locked:hover { filter: grayscale(0.6) brightness(0.8); }
+  .tile .soon { position: absolute; left: 4px; top: 4px; padding: 1px 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 9px; background: rgba(12,10,24,0.9); color: #cfcfe6; }
+  .setInfo { margin-top: 7px; font-size: 12.5px; color: #b9b5d6; line-height: 1.35; }
+  .setInfo:empty { display: none; }
   .tile.shake { animation: shake 0.25s; }
   @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
   .bPreview { display: flex; flex-direction: column; gap: 8px; align-items: center; border-left: 1px solid rgba(255,255,255,0.08); }
@@ -194,6 +199,8 @@
       <div class="bFilters">
         <input id="bSearch" type="search" placeholder="Search cards by name" autocomplete="off">
         <div id="bKinds" class="pills"></div>
+        <div id="bScope" class="pills"></div>
+        <div id="bSetInfo" class="setInfo"></div>
         <div id="bTypes" class="pills"></div>
       </div>
       <div id="poolGrid" class="grid"></div>

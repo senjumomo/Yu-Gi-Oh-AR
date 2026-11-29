@@ -75,8 +75,12 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
 
 - **Decks:** a rail of deck cards (carousel) with the deck's hero card, its colours and what is in it. There are 13 ready-made
   themed decks (Dragons, Warriors, Spellcasters, Fiends, Beasts, Machines, Aqua, Insects, Undead, Stone, Storm, and the two
-  originals), and the card pool is every **Normal Monster** in the game (673 of them, from YGOPRODeck, baked into
-  `data/vanilla.json`; `python3 tools/update-vanilla.py` refreshes it) plus the 40 scripted cards (the effect monsters, Spells and Traps). **New deck** (or editing one of the ready-made decks)
+  originals), plus **five Legend of Blue Eyes decks** made only from that set (Kaiba: Blue-Eyes, Yugi: Magic & Honour, The Forbidden
+  One (Exodia), Forest & Sogen, Umi). The card pool is every **Normal Monster** in the game (687 of them, from YGOPRODeck, baked
+  into `data/vanilla.json`) plus the 72 scripted cards (effect monsters, Spells and Traps). The builder's **Everything** chip lists all
+  14,000+ cards (`data/allcards.json`, names only), with the ones the duel can't play yet greyed out and the reason when tapped
+  (Fusion/Synchro/Xyz/Link need the Extra Deck, which isn't built; others aren't scripted yet). The set chip (**Legend of Blue Eyes**,
+  `data/sets.json`) shows how much of that set is playable. `python3 tools/update-vanilla.py` refreshes all three data files. **New deck** (or editing one of the ready-made decks)
   opens the deck builder: browse/search/filter the pool, tap to add (max 3 copies, 40-60 cards), save it (kept in this browser),
   **Import** a `.ydk` file or a plain list of card names, **Export** back out. The opponent can be a specific deck or
   **Surprise me**.
@@ -107,17 +111,22 @@ cards, about 70 cm wide) on your table in mixed reality, or on screen with the m
 - **Reading the table:** every face-up monster has an ATK/DEF plate (green = boosted), the opponent's last actions show under
   "Your turn", and resting the pointer on any card for a moment reads it on the left. **Speed ×2** (left of the mat) doubles
   the animations.
-- **What's in it:** 20 scripted monsters (16 vanilla, 4 with effects), 14 Spells, 6 Traps (`js/duel_cards.js`), plus every other
+- **What's in it:** 72 scripted cards (`js/duel_cards.js`): 23 monsters (6 with effects, Exodia), 41 Spells (equips of every type, burn and healing, Terrain/Field cards, Swords of Revealing Light, ...), 8 Traps, plus every other
   Normal Monster registered from `data/vanilla.json` (`registerVanilla`), and the decks above. Real card scans load from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
 - **Simplified:** Sangan and Witch of the Black Forest have no "once per turn / same name" lock; equips go on your own monsters
   only; flip effects activate after the Summon's response window; no damage-step timing.
-- **Not there yet:** Fusion/Synchro/Xyz, Field and Continuous cards, Counter Traps, online play.
+- **Legend of Blue Eyes White Dragon** (the original set): 114 of its 126 cards play; what's missing is the 10 Fusion Monsters and
+  Polymerization (they need the Extra Deck). Terrain cards (Forest, Mountain, Sogen, Umi, Wasteland, Yami) are Field Spells that boost
+  or weaken matching monsters on both sides; Swords of Revealing Light and Dragon Capture Jar stay on the field; holding Exodia and its
+  four limbs wins the duel. Simplified: a Field Spell takes a Spell/Trap zone and replaces your previous one; Armed Ninja and Reaper of
+  the Cards only target face-up cards; Stop Defense only targets face-up monsters.
+- **Not there yet:** the Extra Deck (Fusion/Synchro/Xyz/Link), Pendulum and Ritual cards, Counter Traps, online play.
 
 How it is built:
 - `js/duel_engine.js`: the rules (phases, summons and tributes, battle, Spells/Traps/Quick-Play with a chain and response
   windows, Equip Spells, triggered effects, control change, and decisions in the middle of an effect via `s.choice`).
   Plain JS, no DOM, runs in Node. The state is plain JSON.
-- `js/duel_cards.js`: the scripted cards. `js/decklib.js`: the deck library (themes, validation, `.ydk`/name import, export,
+- `js/duel_cards.js`: the scripted cards. `js/decklib.js`: the deck library (themes, the Legend of Blue Eyes decks, validation, `.ydk`/name import, export, the full card list,
   `DeckStore` in localStorage). `js/deckui.js`: the deck carousel and builder on the start page (DOM, not 3D).
   `js/duel_ai.js`: the opponent (it only picks one of the engine's legal actions).
 - `js/duel_scene.js`: the mat, cards and menus in three.js. It plays the engine's *events* one at a time (so cards move in the
