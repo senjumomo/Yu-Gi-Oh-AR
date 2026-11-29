@@ -270,16 +270,21 @@ await h.shot("5j-control");
 await clickBtn("End Turn"); await h.sleep(1500);
 ok((await h.hook((u) => __packvr.duel.debug.s.cards[u].ctrl, dragon)) === 1, "J. it goes back to its owner at the End Phase");
 
-// L. The options appear ON the card you tap (not on a bar at the side)
+// L. Tapping a card brings it up big, with its text and what you can do with it
 await scenario("37");
 const oxL = await place(0, "battle_ox", "hand");
+await place(1, "la_jinn", "mz", { faceUp: true });
 await h.sleep(500);
-await clickCard(oxL); await h.sleep(500);
-const cardPt = await where.card(oxL), summonPt = await where.button("Summon");
-ok(!!summonPt && Math.hypot(summonPt.x - cardPt.x, summonPt.y - cardPt.y) < 260, `L. Summon appears next to the tapped card (${summonPt ? Math.round(Math.hypot(summonPt.x - cardPt.x, summonPt.y - cardPt.y)) : "?"} px away)`);
-ok(!!(await where.button("Cancel")), "L. so does Cancel");
-await clickBtn("Cancel"); await h.sleep(400);
-ok(!(await where.button("Summon")), "L. Cancel closes the menu");
+await clickCard(oxL); await h.sleep(600);
+ok(await h.hook((u) => { const d = __packvr.duel.debug; return d.ui.popup === u && d.popup.visible && d.popup.scale.x > 0.5; }, oxL), "L. tapping a card brings it up big");
+ok(!!(await where.button("Summon")) && !!(await where.button("Set")) && !!(await where.button("Close")), "L. with Summon, Set and Close right there on it");
+await h.shot("6l-popup");
+await clickBtn("Close"); await h.sleep(500);
+ok(!(await where.button("Summon")) && (await h.hook(() => __packvr.duel.debug.ui.popup)) === null, "L. Close puts it away");
+const foeL = await h.hook(() => __packvr.duel.debug.s.players[1].mz.find((u) => u != null));
+await clickCard(foeL); await h.sleep(600);
+ok(await h.hook((u) => __packvr.duel.debug.ui.popup === u, foeL) && !(await where.button("Summon")) && !!(await where.button("Close")), "L. the opponent's card pops up too, to read, with only Close");
+await clickBtn("Close"); await h.sleep(300);
 
 // M. An activation is shown big with its text, held long enough to read, with Continue to move on and "Last move" to see it again
 await scenario("38");

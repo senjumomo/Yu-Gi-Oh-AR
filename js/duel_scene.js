@@ -83,9 +83,10 @@ function drawShowcaseText(ctx, w, h, st) {
   ctx.font = `800 10.5px ${UI.FONT}`; ctx.fillStyle = st.color || UI.THEME.gold; ctx.letterSpacing = "1.2px"; ctx.fillText((st.who || "").toUpperCase(), 14, 19); ctx.letterSpacing = "0px";
   UI.fit(ctx, st.name, w - 28, 22, 13, "800"); ctx.fillStyle = UI.THEME.text; ctx.fillText(st.name, 14, 43);
   ctx.font = `600 12px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(st.line || "", 14, 60);
-  ctx.font = `500 14.5px ${UI.FONT}`; ctx.fillStyle = "rgba(255,255,255,0.95)";
   let y = 83;
-  for (const l of UI.wrap(ctx, st.text || "", w - 28).slice(0, 7)) { ctx.fillText(l, 14, y); y += 19; }
+  if (st.stats) { UI.fit(ctx, st.stats, w - 28, 15, 9, "800"); ctx.fillStyle = UI.THEME.gold; ctx.fillText(st.stats, 14, 80); y = 102; }
+  ctx.font = `500 14.5px ${UI.FONT}`; ctx.fillStyle = "rgba(255,255,255,0.95)";
+  for (const l of UI.wrap(ctx, st.text || "", w - 28).slice(0, st.stats ? 4 : 5)) { ctx.fillText(l, 14, y); y += 19; }
 }
 function drawCount(ctx, w, h, st) {
   if (st.n == null) return;
@@ -345,14 +346,29 @@ export function createDuelScene(env) {
   inspect.add(inspCard, inspBack, inspText);
   root.add(inspect);
   let inspUid = null;
-  function inspectCard(uid) {
+  /** What to tell the player about a card: null if it is face-down and not theirs. */
+  function cardInfo(uid) {
     const dc = dcs.get(uid);
-    if (!dc) return;
-    inspUid = uid;
+    if (!dc) return null;
     const def = dc.def, known = dc.v.faceUp || dc.owner === 0 || dc.v.loc === "gy";
-    if (!known) {
+    if (!known) return { known: false, dc, name: "Face-down card", line: dc.v.loc === "hand" ? "In the opponent's hand" : "Set by the opponent", stats: "", text: "" };
+    const line = def.kind === "monster" ? `${def.attr} · ${def.type} · Level ${def.level}` : `${def.kind === "spell" ? (def.sub === "quick" ? "Quick-Play Spell" : def.sub === "equip" ? "Equip Spell" : "Spell") : "Trap"} · ${def.rarity}`;
+    const ec = s.cards[uid];
+    const bonus = (cur, base) => (cur === base ? "" : ` (${cur > base ? "+" : ""}${cur - base})`);
+    const stats = def.kind === "monster" ? `ATK ${atkOf(ec)}${bonus(atkOf(ec), def.atk)}   DEF ${dfnOf(ec)}${bonus(dfnOf(ec), def.def)}` : "";
+    let text = def.kind === "monster" ? (def.effect ? def.text : def.desc || "A Normal Monster.") : def.text;
+    if (def.sub === "equip" && ec.equippedTo != null) text = `Equipped to ${CARDS[s.cards[ec.equippedTo].id].name}. ${text}`;
+    if (def.kind === "monster" && !def.effect && !def.desc) fetchDesc(def, uid);
+    return { known: true, dc, name: def.name, line, stats, text };
+  }
+  function inspectCard(uid) {
+    const info = cardInfo(uid);
+    if (!info) return;
+    inspUid = uid;
+    const { dc } = info, def = dc.def;
+    if (!info.known) {
       inspCard.visible = false; inspBack.visible = true; inspBack.material.map = backMat.map; inspBack.material.needsUpdate = true;
-      inspText.userData.redraw({ name: "Face-down card", line: dc.v.loc === "hand" ? "In the opponent's hand" : "Set", text: "" });
+      inspText.userData.redraw({ name: info.name, line: info.line, text: "" });
       return;
     }
     inspBack.visible = false; inspCard.visible = true;
@@ -361,14 +377,7 @@ export function createDuelScene(env) {
     inspMat.uniforms.texel.value.set(1 / (f.img.width || 400), 1 / (f.img.height || 583));
     inspMat.uniforms.mode.value = modeOf(def);
     f.mats.add(inspMat);
-    const line = def.kind === "monster" ? `${def.attr} · ${def.type} · Level ${def.level}` : `${def.kind === "spell" ? (def.sub === "quick" ? "Quick-Play Spell" : "Spell") : "Trap"} · ${def.rarity}`;
-    const ec = s.cards[uid];
-    const bonus = (cur, base) => (cur === base ? "" : ` (${cur > base ? "+" : ""}${cur - base})`);
-    const stats = def.kind === "monster" ? `ATK ${atkOf(ec)}${bonus(atkOf(ec), def.atk)}   DEF ${dfnOf(ec)}${bonus(dfnOf(ec), def.def)}` : "";
-    let text = def.kind === "monster" ? (def.effect ? def.text : def.desc || "A Normal Monster.") : def.text;
-    if (def.sub === "equip" && ec.equippedTo != null) text = `Equipped to ${CARDS[s.cards[ec.equippedTo].id].name}. ${text}`;
-    inspText.userData.redraw({ name: def.name, line, stats, text });
-    if (def.kind === "monster" && !def.effect && !def.desc) fetchDesc(def, uid);
+    inspText.userData.redraw({ name: info.name, line: info.line, stats: info.stats, text: info.text });
   }
   const descCache = new Map();
   function fetchDesc(def, uid) {                       // the real flavour text, from YGOPRODeck
@@ -378,6 +387,7 @@ export function createDuelScene(env) {
       const d = j.data?.[0]?.desc; if (!d) return;
       def.desc = d;
       if (inspUid === uid) inspectCard(uid);
+      if (ui.popup === uid) fillPopup(uid);
     }).catch(() => {});
   }
 
@@ -417,6 +427,51 @@ export function createDuelScene(env) {
     holding = false; showcaseT = 0.15; refreshUI();
   }
 
+  // --- the card popup: tap a card and it comes up big, with what it does and what you can do with it ------------------------
+  const cardPop = new THREE.Group();
+  cardPop.visible = false; cardPop.scale.setScalar(0.01);
+  const POP_W = 0.15, POP_H = POP_W * CARD.h / CARD.w;
+  const popMat = makeHoloMaterial({ mode: 0 }); popMat.depthWrite = true;
+  const popCard = new THREE.Mesh(new THREE.PlaneGeometry(POP_W, POP_H), popMat);
+  popCard.position.set(-0.14, 0, 0); popCard.renderOrder = 59;
+  const popBack = new THREE.Mesh(new THREE.PlaneGeometry(POP_W, POP_H), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: true }));
+  popBack.position.copy(popCard.position); popBack.visible = false; popBack.renderOrder = 59;
+  const popGlow = makeSoftGlow(POP_W * 1.45, POP_H * 1.3, 0xffd970);
+  popGlow.position.set(-0.14, 0, -0.003); popGlow.visible = true; popGlow.material.opacity = 0.7; popGlow.renderOrder = 58;
+  const popText = UI.makePanel(0.27, 0.17, drawShowcaseText, { order: 59 });
+  popText.position.set(0.12, POP_H / 2 - 0.085, 0.002);
+  cardPop.add(popGlow, popCard, popBack, popText);
+  const popBtns = [];
+  for (let i = 0; i < 6; i++) {
+    const b = UI.makeButton({ w: 0.27, h: 0.042, draw: UI.drawPill, state: { text: "", tone: "glass" }, onPress: () => {} });
+    b.group.position.set(0.12, POP_H / 2 - 0.17 - 0.03 - i * 0.049, 0.004); b.show(false);
+    b.face.renderOrder = 61; b.halo.renderOrder = 60;                               // above every other panel
+    cardPop.add(b.group); popBtns.push(b);
+  }
+  root.add(cardPop);
+  function fillPopup(uid) {
+    const info = cardInfo(uid);
+    if (!info) return;
+    const { dc } = info, def = dc.def;
+    if (!info.known) {
+      popCard.visible = false; popBack.visible = true; popBack.material.map = backMat.map; popBack.material.needsUpdate = true;
+      popGlow.material.color.set(0x9a8cff);
+    } else {
+      popBack.visible = false; popCard.visible = true;
+      popMat.uniforms.uImage.value = holoTex(dc.f);
+      popMat.uniforms.texel.value.set(1 / (dc.f.img.width || 400), 1 / (dc.f.img.height || 583));
+      popMat.uniforms.mode.value = modeOf(def);
+      dc.f.mats.add(popMat);
+      popGlow.material.color.set(UI.THEME.rarity[P.tierOf(def.rarity || "Common")] || "#ffffff");
+    }
+    const mine = dc.v.ctrl === 0 || dc.owner === 0;
+    const where = dc.v.loc === "hand" ? (dc.owner === 0 ? "In your hand" : "In the opponent's hand") : dc.v.loc === "gy" ? "In the Graveyard"
+      : dc.v.loc === "mz" ? (dc.v.ctrl === 0 ? "Your monster" : "Opponent's monster") : dc.v.loc === "sz" ? (dc.v.ctrl === 0 ? "Your Spell/Trap" : "Opponent's Spell/Trap") : "";
+    popText.userData.redraw({ who: where, name: info.name, line: info.line, stats: info.stats, text: info.text, color: mine ? UI.THEME.gold : UI.THEME.pink });
+  }
+  function openPopup(uid) { ui.popup = uid; fillPopup(uid); cardPop.userData.fresh = true; }
+  function closePopup() { ui.popup = null; ui.sel = null; refreshUI(); }
+
   // --- the command bar (right of the mat) ----------------------------------------------------------------------------
   const bar = new THREE.Group();
   bar.position.set(0.46, 0.03, 0.2); bar.rotation.set(-1.15, -0.32, 0, "YXZ");
@@ -454,13 +509,13 @@ export function createDuelScene(env) {
   }
   /** Items say where they belong: `where` is "bar" (phases), "card" (next to the selected card) or "center" (a decision). */
   function setButtons(items, head = null) {
-    const by = { bar: [], card: [], center: [] };
+    const by = { bar: [], card: [], center: [], popup: [] };
     for (const it of items) (by[it.where] || by.bar).push(it);
-    fillButtons(btns, by.bar); fillButtons(cardMenu.btns, by.card); fillButtons(centerMenu.btns, by.center);
+    fillButtons(btns, by.bar); fillButtons(cardMenu.btns, by.card); fillButtons(centerMenu.btns, by.center); fillButtons(popBtns, by.popup);
     centerCount = by.center.length;
     if (head && centerCount) { centerTitle.userData.redraw({ main: head[0], sub: head[1] }); centerTitle.visible = true; } else centerTitle.visible = false;
   }
-  const allButtons = () => [...btns, ...cardMenu.btns, ...centerMenu.btns, ...Object.values(sysBtns)];
+  const allButtons = () => [...btns, ...cardMenu.btns, ...centerMenu.btns, ...popBtns, ...Object.values(sysBtns)];
 
   // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
   const sys = new THREE.Group();
@@ -707,11 +762,11 @@ export function createDuelScene(env) {
 
   // --- the human's decisions ---------------------------------------------------------------------------------------------
   let awaiting = false, resolveHuman = null;
-  const ui = { sel: null, mode: null, legal: [], viewer: null, moveMat: false };
+  const ui = { sel: null, mode: null, popup: null, legal: [], viewer: null, moveMat: false };
   function submit(a) {
     if (!awaiting || !resolveHuman) return;
     const r = resolveHuman; resolveHuman = null; awaiting = false;
-    ui.sel = null; ui.mode = null; closeViewer(); refreshUI();
+    ui.sel = null; ui.mode = null; ui.popup = null; closeViewer(); refreshUI();
     r(a);
   }
 
@@ -727,7 +782,8 @@ export function createDuelScene(env) {
   function itemsFor() {
     const items = [];
     const m = ui.mode, L = ui.legal;
-    const cancel = { text: "Cancel", tone: "glass", icon: "back", where: "card", run: () => { ui.mode = null; ui.sel = null; closeViewer(); refreshUI(); } };
+    const cancel = { text: "Cancel", tone: "glass", icon: "back", where: "card", run: () => { ui.mode = null; ui.sel = null; ui.popup = null; closeViewer(); refreshUI(); } };
+    const closeIt = { text: "Close", tone: "glass", icon: "back", where: "popup", run: () => closePopup() };
     if (m && m.kind === "choice") return [];                                  // (the prompt strip says what to tap)
     if (ui.moveMat) {
       return [{ text: "Done", tone: "primary", run: () => { ui.moveMat = false; matHit.visible = false; refreshUI(); } },
@@ -743,7 +799,7 @@ export function createDuelScene(env) {
     if (uid != null) {                                                          // what this card can do: right next to it
       const own = L.filter((a) => a.uid === uid);
       const group = (type) => own.filter((a) => a.type === type);
-      const c = (it) => items.push({ where: "card", ...it });
+      const c = (it) => items.push({ where: "popup", ...it });
       if (group("summon").length) c({ text: "Summon", tone: "primary", run: () => pickVariant(uid, group("summon")) });
       if (group("set").length) c({ text: "Set", run: () => pickVariant(uid, group("set")) });
       if (group("setST").length) c({ text: "Set", run: () => submit(group("setST")[0]) });
@@ -752,8 +808,7 @@ export function createDuelScene(env) {
       if (group("changePos").length) { const pos = dcs.get(uid).v.pos; c({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
       const atks = group("attack");
       if (atks.length) c({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
-      if (items.length === 0) c({ text: "Nothing to do with this card now", run: () => {} });
-      items.push(cancel);
+      items.push(closeIt);
     }
     if (s.prio) {                                                               // a response window: the choice is in the middle
       const seen = new Set();
@@ -814,7 +869,10 @@ export function createDuelScene(env) {
       if (ch.kind === "deck" && !ui.viewer) openViewer(0, 0, ui.mode.options, "Your Deck");
     } else if (ui.mode?.kind === "choice") ui.mode = null;
     if (ui.sel != null && !ui.legal.some((a) => a.uid === ui.sel) && !ui.mode) ui.sel = null;
+    if (ui.mode || ui.moveMat || holding) ui.popup = null;                       // picking a target needs the field: the popup steps aside
+    if (ui.popup != null && !dcs.get(ui.popup)) ui.popup = null;
     const items = awaiting || ui.moveMat ? [...itemsFor(), ...viewerItems()] : [];
+    if (ui.popup != null && !items.some((i) => i.where === "popup")) items.push({ text: "Close", tone: "glass", icon: "back", where: "popup", run: () => closePopup() });
     if (holding) items.push({ where: "center", text: "Continue", tone: "primary", icon: "right", run: () => { skipHold = true; } });
     setButtons(items, s.prio && awaiting && !ui.mode ? describePrompt() : null);
     if (awaiting || ui.moveMat) { self.humanTurnPrompt = true; const [a, b] = describePrompt(); setPrompt(a, b); } else self.humanTurnPrompt = false;
@@ -836,6 +894,8 @@ export function createDuelScene(env) {
   function onCardPress(dc) {
     inspectCard(dc.uid);
     env.sound.ui("click", 0.5);
+    const picking = awaiting && ui.mode && ["choice", "tribute", "target", "attack"].includes(ui.mode.kind);
+    if (!picking && !ui.moveMat) { openPopup(dc.uid); if (!awaiting) refreshUI(); }
     if (!awaiting) return;
     const m = ui.mode;
     if (m?.kind === "choice") { if (m.options.includes(dc.uid)) submit({ type: "choose", uid: dc.uid }); return; }
@@ -1041,7 +1101,7 @@ export function createDuelScene(env) {
     for (const k of Object.keys(piles)) delete piles[k];
     for (const f of faces.values()) { f.mats.clear(); }
     holding = false; skipHold = false; lastShow = null; lastSource = "";
-    s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.moveMat = false; matHit.visible = false; inspUid = null;
+    s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.popup = null; cardPop.visible = false; cardPop.scale.setScalar(0.01); ui.moveMat = false; matHit.visible = false; inspUid = null;
     banner.visible = false; showGroup.visible = false;
     if (!keepActive) { self.active = false; root.visible = false; }
   };
@@ -1060,6 +1120,15 @@ export function createDuelScene(env) {
       if (!g.userData.placed) { g.position.set(tx, ty, tz); g.userData.placed = true; } else g.position.set(smooth(g.position.x, tx, dt, 14), smooth(g.position.y, ty, dt, 14), smooth(g.position.z, tz, dt, 14));
       g.lookAt(head);
     } else cardMenu.group.userData.placed = false;
+    const wantPop = ui.popup != null;
+    cardPop.scale.setScalar(smooth(cardPop.scale.x, wantPop ? 0.95 : 0.01, dt, 14));
+    cardPop.visible = cardPop.scale.x > 0.05;
+    if (cardPop.visible) {
+      if (cardPop.userData.fresh) { cardPop.userData.fresh = false; cardPop.scale.setScalar(0.3); }
+      cardPop.position.set(0, 0.2, 0.08);
+      cardPop.lookAt(head);
+      if (popCard.visible) updateTilt(popCard, head, time);
+    }
     if (centerCount) {
       centerMenu.group.position.set(0, 0.06, 0.25);
       centerMenu.group.lookAt(head);
@@ -1155,7 +1224,7 @@ export function createDuelScene(env) {
 
   // for tests
   self.debug = {
-    get ui() { return ui; }, get s() { return s; }, dcs, piles, get btns() { return [...btns, ...cardMenu.btns, ...centerMenu.btns]; }, sys: sysBtns, matHit, show: showGroup, showText, get holding() { return holding; }, root, viewerCards, submit, refreshUI,
+    get ui() { return ui; }, get s() { return s; }, popup: cardPop, popText, dcs, piles, get btns() { return [...btns, ...cardMenu.btns, ...centerMenu.btns, ...popBtns]; }, sys: sysBtns, matHit, show: showGroup, showText, get holding() { return holding; }, root, viewerCards, submit, refreshUI,
     pending: () => ({ awaiting, ui: { ...ui, legal: ui.legal.length } }),
     suggest: () => chooseAction(s),
     /** Test helpers: put a card somewhere (the scene shows it at once), clear a hand, and re-read the engine's state. */
