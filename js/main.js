@@ -347,7 +347,7 @@ function updatePoke(p, targets, tip, gap) {
   const speed = ref ? (ref.d - hit.depth) / (now - ref.t) : 0;                            // toward the surface = positive
   p.pokeLast = { object: hit.object, depth: hit.depth, t: now };
   if (hit.depth > POKE.arm) { p.pokeArm = hit.object; return; }
-  if (p.pokeArm === hit.object && hit.depth <= POKE.hit && hit.depth > -0.04 && speed > (POKE_ANY ? 0.06 : POKE.speed) && now > (p.pokeCool || 0)) {
+  if (p.pokeArm === hit.object && hit.depth <= POKE.hit && hit.depth > -0.04 && speed > POKE.speed && now > (p.pokeCool || 0)) {
     p.pokeArm = null; p.pokeCool = now + POKE.cooldown;
     p.hit = hit; p.down = true; p.pendingDown = true; p.pokeUp = true;
   }
