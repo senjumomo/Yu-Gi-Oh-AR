@@ -1,0 +1,126 @@
+// A simple opponent for the duel engine: picks one of legalActions(state) with sensible rules of thumb.
+// It sees the same information as the engine's state (it does not peek at the human's hand on purpose: it only
+// looks at what is on the field, in the graveyards and at life points).
+import { monsters, spellTraps, atk, dfn, def, legalActions } from './duel_engine.js';
+
+const nameOf = (s, uid) => s.cards[uid].id;
+
+export function chooseAction(s) {
+  const acts = legalActions(s);
+  const p = s.waiting;
+  const me = s.players[p], opp = s.players[1 - p];
+  const pick = (pred) => acts.find(pred);
+
+  if (s.discarding) {
+    // throw away the weakest card
+    const worst = [...acts].sort((a, b) => cardValue(s, a.uid) - cardValue(s, b.uid))[0];
+    return worst;
+  }
+
+  if (s.prio) return chooseResponse(s, p, acts);
+
+  const myMons = monsters(s, p), oppMons = monsters(s, 1 - p);
+  const oppUp = oppMons.filter((c) => c.faceUp);
+
+  if (s.phase === 'main1' || s.phase === 'main2') {
+    // 1. Spells worth playing
+    for (const a of acts.filter((x) => x.type === 'activate')) {
+      const id = nameOf(s, a.uid);
+      if (id === 'pot_of_greed') return a;
+      if (id === 'raigeki' && oppMons.length && oppMons.length >= myMons.length) return a;
+      if (id === 'dark_hole' && oppMons.length > myMons.length) return a;
+      if (id === 'fissure' && oppUp.length) return a;
+      if (id === 'heavy_storm' && spellTraps(s, 1 - p).length > spellTraps(s, p).length) return a;
+      if (id === 'dian_keto' && me.lp <= 6500) return a;
+      if (id === 'hinotama' && (opp.lp <= 2500 || me.hand.length > 6)) return a;
+    }
+    const reborn = acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'monster_reborn');
+    if (reborn.length) {
+      const best = reborn.sort((a, b) => atk(s.cards[b.target]) - atk(s.cards[a.target]))[0];
+      if (atk(s.cards[best.target]) >= 1800) return best;
+    }
+    const mst = acts.filter((x) => x.type === 'activate' && nameOf(s, x.uid) === 'mystical_space_typhoon' && s.cards[x.target].ctrl !== p && s.cards[x.target].loc === 'sz');
+    if (mst.length) return mst[0];
+
+    // 2. Flip a face-down monster that would win (or at least trade) against what the opponent has
+    for (const a of acts.filter((x) => x.type === 'flipSummon')) {
+      const c = s.cards[a.uid];
+      if (!oppMons.length || oppMons.every((t) => t.pos === 'def' || atk(t) < atk(c))) return a;
+    }
+
+    // 3. Summon the best monster we can, only tributing if it is a clear upgrade
+    const summons = acts.filter((x) => x.type === 'summon');
+    let best = null, bestGain = 0;
+    for (const a of summons) {
+      const c = s.cards[a.uid];
+      const lost = (a.tributes || []).reduce((n, t) => n + atk(s.cards[t]), 0);
+      const gain = atk(c) - lost;
+      if (gain > bestGain && (!(a.tributes || []).length || gain >= 500)) { best = a; bestGain = gain; }
+    }
+    if (best) {
+      const strongestOpp = oppUp.reduce((m, c) => Math.max(m, c.pos === 'atk' ? atk(c) : 0), 0);
+      const plainSet = acts.find((x) => x.type === 'set' && !(x.tributes || []).length);
+      // outgunned and nothing strong to summon: hide a monster face-down instead
+      const outgunned = atk(s.cards[best.uid]) < strongestOpp && !(best.tributes || []).length && plainSet;
+      return outgunned ? plainSet : best;
+    }
+    const sets = acts.filter((x) => x.type === 'set' && !(x.tributes || []).length);
+    if (sets.length) return sets.sort((a, b) => dfn(s.cards[b.uid]) - dfn(s.cards[a.uid]))[0];
+
+    // 4. Traps and unused Spells face-down
+    const trapSet = pick((x) => x.type === 'setST' && def(s.cards[x.uid]).kind === 'trap');
+    if (trapSet) return trapSet;
+    const spellSet = pick((x) => x.type === 'setST' && def(s.cards[x.uid]).kind === 'spell' && s.players[p].hand.length > 5);
+    if (spellSet) return spellSet;
+
+    if (s.phase === 'main1') { const b = pick((x) => x.type === 'toBattle'); if (b) return b; }
+    return pick((x) => x.type === 'endTurn');
+  }
+
+  if (s.phase === 'battle') {
+    const attacks = acts.filter((x) => x.type === 'attack');
+    // direct attacks first
+    const direct = attacks.find((x) => x.target == null);
+    if (direct) return direct;
+    // attacks that win without losing the attacker, strongest first
+    const scored = [];
+    for (const a of attacks) {
+      const m = s.cards[a.uid], t = s.cards[a.target];
+      let score = -1;
+      if (!t.faceUp) score = atk(m) >= 1700 ? 1 : -1;
+      else if (t.pos === 'atk') score = atk(m) > atk(t) ? 3 + (atk(t) - 0) / 10000 : atk(m) === atk(t) && atk(m) <= 1500 && me.lp > opp.lp ? 0.5 : -1;
+      else score = atk(m) > dfn(t) ? 2 : -1;
+      if (score > 0) scored.push({ a, score });
+    }
+    if (scored.length) return scored.sort((x, y) => y.score - x.score)[0].a;
+    return pick((x) => x.type === 'toMain2');
+  }
+  return acts[0];
+}
+
+function cardValue(s, uid) {
+  const c = s.cards[uid], d = def(c);
+  if (d.kind === 'monster') return d.atk / 1000;
+  const keep = { pot_of_greed: 5, raigeki: 5, dark_hole: 4, monster_reborn: 4, mirror_force: 5, negate_attack: 3, sakuretsu_armor: 4, magic_cylinder: 4, trap_hole: 3, heavy_storm: 3 };
+  return keep[c.id] || 2;
+}
+
+function chooseResponse(s, p, acts) {
+  const pass = acts.find((x) => x.type === 'pass');
+  const trig = s.prio.trigger;
+  const me = s.players[p], opp = s.players[1 - p];
+  for (const a of acts.filter((x) => x.type === 'activate')) {
+    const id = nameOf(s, a.uid);
+    if (trig && trig.kind === 'attackDeclared' && !s.chain.length) {
+      const attacker = s.cards[trig.attacker];
+      const power = atk(attacker);
+      const theirAtkMons = monsters(s, 1 - p).filter((c) => c.pos === 'atk');
+      if (id === 'mirror_force' && (theirAtkMons.length >= 2 || power >= 1800)) return a;
+      if (id === 'sakuretsu_armor' && power >= 1500) return a;
+      if (id === 'magic_cylinder' && power >= 1200) return a;
+      if (id === 'negate_attack' && (power >= 1800 || me.lp <= power + 1000)) return a;
+    }
+    if (trig && trig.kind === 'summoned' && !s.chain.length && id === 'trap_hole') return a;
+  }
+  return pass;
+}

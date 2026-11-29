@@ -68,3 +68,12 @@ line-up with big pulls and takes screenshots of the effects. All need Playwright
 curl for the real network data (cached in the system temp folder), and pass `?fx=2` so the slow test machine doesn't
 trigger the thinning-out (the emulated-hand runs also pass `&confirm=30`, because "Sure?" would time out).
 What they can't check: how it feels on the headset (comfort, hand tracking, performance, haptics, sound).
+
+## Duel mode (in progress, branch `duel-mode`)
+A Yu-Gi-Oh! duel against an AI, planned to play on a playmat in AR. So far only the rules exist (no screen yet):
+- `js/duel_engine.js`: the rules (turn phases, summons and tributes, battle, Spells/Traps/Quick-Play with a proper
+  chain and response windows). Plain JS, no DOM, so it runs in Node. The state is plain JSON.
+- `js/duel_cards.js`: 16 vanilla monsters, 9 Spells, 5 Traps and two 40-card starter decks.
+- `js/duel_ai.js`: a simple opponent that picks one of the engine's legal actions.
+- `tests/duel.test.mjs`: `node --test tests/duel.test.mjs`. Rule scenarios plus 300 full AI-vs-AI duels.
+Not covered yet: monster effects, Fusion/Synchro/Xyz, Field/Continuous/Equip cards, Counter Traps.

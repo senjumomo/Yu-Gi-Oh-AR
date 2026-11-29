@@ -23,7 +23,11 @@ covers the app. Read the relevant one before changing it.
 - Plain-language summaries; be upfront about what couldn't be tested on a real device (camera, haptics,
   motion feel, performance, headset hand tracking).
 - Push to `main` only when asked unless told otherwise.
-- Planned: a duel mode in the AR page (rules engine in plain JS with unit tests, AI opponent, AR playmat).
+- **Duel mode** (branch `duel-mode`, not on `main` yet): `js/duel_engine.js` + `js/duel_cards.js` + `js/duel_ai.js`
+  are pure JS with tests (`node --test tests/duel.test.mjs`). Engine API: `createDuel`, `legalActions(s)` (for
+  `s.waiting`), `apply(s, action)` returning `{events}` for animation. Players with no legal response are passed
+  automatically (`settle`). Speed-1 Spells can never be chained (tested). Next: a flat 2D duel screen, then the AR
+  playmat with hand input. Don't import engine files from `main.js` before `tools/stamp.py` is re-run.
 
 ## Environment setup (cloud container)
 

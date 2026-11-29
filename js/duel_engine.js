@@ -1,0 +1,448 @@
+// Yu-Gi-Oh! duel rules engine. Pure JavaScript, no DOM, no three.js: runs in Node (tests) and the browser.
+//
+// Usage:
+//   const s = createDuel({ decks: [deckIds0, deckIds1], seed: 1 });
+//   while (s.winner == null) {
+//     const acts = legalActions(s);              // what state.waiting (0 or 1) may do right now
+//     const { events, error } = apply(s, acts[i]);  // events = what happened, for animation and sound
+//   }
+// The state is plain JSON (no functions, no Maps): it can be logged, saved or sent over a wire.
+//
+// Rules covered: 8000 LP, 5-card hand, draw/standby/main1/battle/main2/end phases, one Normal Summon or Set per
+// turn, Tribute Summons (level 5-6 = 1 tribute, 7+ = 2), Set/Flip Summon, battle position changes, battle damage,
+// direct attacks, the first player neither draws nor attacks on turn 1, 8-card hand limit, deck-out loss, Spells,
+// Traps and Quick-Play Spells with a proper chain (spell speeds, response windows on summons and attack
+// declarations, last link resolves first). Not covered yet: Fusion/Synchro/Xyz, monster effects, Field Spells,
+// Continuous cards, Equip cards, Counter Traps, damage-step timing, Special Summon procedures.
+import { CARDS } from './duel_cards.js';
+
+export const ZONES = 5;
+export const START_LP = 8000;
+export const HAND_LIMIT = 8;
+
+// ---- small helpers ------------------------------------------------------------------------------------------------
+export function rand(s) { // mulberry32 on s.rs, so a duel is reproducible from its seed
+  s.rs = (s.rs + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.rs ^ (s.rs >>> 15), 1 | s.rs);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle(s, arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand(s) * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+const other = (p) => 1 - p;
+export const def = (c) => CARDS[c.id];
+export const atk = (c) => CARDS[c.id].atk || 0;
+export const dfn = (c) => CARDS[c.id].def || 0;
+const freeIdx = (arr) => arr.findIndex((u) => u == null);
+const freeCount = (arr) => arr.filter((u) => u == null).length;
+export const monsters = (s, p) => s.players[p].mz.filter((u) => u != null).map((u) => s.cards[u]);
+export const spellTraps = (s, p) => s.players[p].sz.filter((u) => u != null).map((u) => s.cards[u]);
+export const freeMZ = (s, p) => freeCount(s.players[p].mz);
+const tributesNeeded = (level) => (level <= 4 ? 0 : level <= 6 ? 1 : 2);
+export function emit(s, ev) { s.events.push(ev); }
+
+// ---- moving cards -------------------------------------------------------------------------------------------------
+function detach(s, c) {
+  const own = s.players[c.owner];
+  const ctl = s.players[c.ctrl];
+  if (c.loc === 'deck' || c.loc === 'hand' || c.loc === 'gy' || c.loc === 'banish') {
+    const i = own[c.loc].indexOf(c.uid);
+    if (i >= 0) own[c.loc].splice(i, 1);
+  } else if (c.loc === 'mz') ctl.mz[c.zone] = null;
+  else if (c.loc === 'sz') ctl.sz[c.zone] = null;
+  c.loc = null;
+  c.zone = -1;
+}
+function attach(s, c, loc, zone, ctrl) {
+  if (loc === 'mz' || loc === 'sz') {
+    c.ctrl = ctrl;
+    s.players[ctrl][loc][zone] = c.uid;
+    c.zone = zone;
+  } else {
+    c.ctrl = c.owner;
+    s.players[c.owner][loc].push(c.uid);
+    c.zone = -1;
+  }
+  c.loc = loc;
+}
+function sendToGy(s, uid, reason) {
+  const c = s.cards[uid];
+  const from = c.loc;
+  const ctrl = c.ctrl;
+  const zone = c.zone;
+  detach(s, c);
+  attach(s, c, 'gy');
+  c.faceUp = true;
+  c.pos = 'atk';
+  emit(s, { t: 'toGy', uid, owner: c.owner, from, ctrl, zone, reason });
+}
+export function destroy(s, uid) {
+  const c = s.cards[uid];
+  if (c && (c.loc === 'mz' || c.loc === 'sz')) sendToGy(s, uid, 'destroy');
+}
+export function draw(s, p, n = 1) {
+  for (let i = 0; i < n; i++) {
+    const me = s.players[p];
+    if (!me.deck.length) { setWinner(s, other(p), 'deckout'); return; }
+    const uid = me.deck.pop();
+    attach(s, s.cards[uid], 'hand');
+    emit(s, { t: 'draw', p, uid });
+  }
+}
+export function damage(s, p, n) {
+  if (n <= 0) return;
+  s.players[p].lp = Math.max(0, s.players[p].lp - n);
+  emit(s, { t: 'damage', p, amount: n, lp: s.players[p].lp });
+  checkWin(s);
+}
+export function heal(s, p, n) {
+  s.players[p].lp += n;
+  emit(s, { t: 'heal', p, amount: n, lp: s.players[p].lp });
+}
+export function specialSummon(s, uid, p, pos = 'atk') {
+  const c = s.cards[uid];
+  const z = freeIdx(s.players[p].mz);
+  if (z < 0) return false;
+  const from = c.loc;
+  detach(s, c);
+  attach(s, c, 'mz', z, p);
+  c.faceUp = true;
+  c.pos = pos;
+  c.summonTurn = s.turn;
+  c.attacked = false;
+  c.posChanged = false;
+  emit(s, { t: 'summon', kind: 'special', uid, p, zone: z, pos, from });
+  return true;
+}
+function setWinner(s, w, why) {
+  if (s.winner == null) { s.winner = w; s.winReason = why; emit(s, { t: 'win', winner: w, reason: why }); }
+}
+function checkWin(s) {
+  if (s.winner != null) return;
+  const a = s.players[0].lp <= 0, b = s.players[1].lp <= 0;
+  if (a && b) setWinner(s, -1, 'lp');
+  else if (a) setWinner(s, 1, 'lp');
+  else if (b) setWinner(s, 0, 'lp');
+}
+
+// What the cards' effect code is allowed to call.
+export const H = { monsters, spellTraps, freeMZ, draw, destroy, damage, heal, specialSummon, def, atk };
+
+// ---- creating a duel ----------------------------------------------------------------------------------------------
+export function createDuel({ decks, seed = 1, first = 0, handSize = 5, shuffleDecks = true, lp = START_LP } = {}) {
+  const s = {
+    rs: seed | 0, uid: 0, turn: 0, turnPlayer: first, phase: null, waiting: null, winner: null, winReason: null,
+    cards: {}, chain: [], prio: null, flow: null, discarding: false, events: [], first,
+    players: [0, 1].map(() => ({ lp, deck: [], hand: [], gy: [], banish: [], mz: Array(ZONES).fill(null), sz: Array(ZONES).fill(null), normalSummoned: false })),
+  };
+  for (const p of [0, 1]) {
+    for (const id of decks[p]) {
+      if (!CARDS[id]) throw new Error('unknown card ' + id);
+      const uid = ++s.uid;
+      s.cards[uid] = { uid, id, owner: p, ctrl: p, loc: 'deck', zone: -1, faceUp: false, pos: 'atk', setTurn: -1, summonTurn: -1, attacked: false, posChanged: false };
+      s.players[p].deck.push(uid);
+    }
+    if (shuffleDecks) shuffle(s, s.players[p].deck);
+  }
+  for (const p of [0, 1]) draw(s, p, handSize);
+  s.turnPlayer = other(first); // startTurn flips it back to `first`
+  startTurn(s);
+  settle(s);
+  return s;
+}
+
+function startTurn(s) {
+  s.turn++;
+  s.turnPlayer = other(s.turnPlayer);
+  const p = s.turnPlayer;
+  s.players[p].normalSummoned = false;
+  for (const c of monsters(s, p)) { c.attacked = false; c.posChanged = false; }
+  emit(s, { t: 'turn', turn: s.turn, p });
+  s.phase = 'draw';
+  emit(s, { t: 'phase', phase: 'draw', p });
+  if (s.turn > 1) draw(s, p, 1); // the first player does not draw on the first turn
+  if (s.winner != null) return;
+  s.phase = 'standby';
+  emit(s, { t: 'phase', phase: 'standby', p });
+  s.phase = 'main1';
+  emit(s, { t: 'phase', phase: 'main1', p });
+}
+
+// ---- legal actions ------------------------------------------------------------------------------------------------
+function tributeSets(s, p, n) {
+  const mine = monsters(s, p).map((c) => c.uid);
+  if (n === 0) return [[]];
+  if (n === 1) return mine.map((u) => [u]);
+  const out = [];
+  for (let i = 0; i < mine.length; i++) for (let j = i + 1; j < mine.length; j++) out.push([mine[i], mine[j]]);
+  return out;
+}
+
+// Can this Spell/Trap be activated by `p` right now, given the chain state and the trigger event?
+function canStart(s, p, c, ev, minSpeed) {
+  const d = def(c);
+  if (d.kind !== 'spell' && d.kind !== 'trap') return false;
+  const e = d.effect;
+  if (!e || e.speed < minSpeed) return false;
+  if (c.loc === 'hand') {
+    if (d.kind !== 'spell' || p !== s.turnPlayer || freeIdx(s.players[p].sz) < 0) return false;
+  } else if (c.loc === 'sz') {
+    if (c.faceUp) return false;
+    if ((d.kind === 'trap' || d.sub === 'quick') && c.setTurn >= s.turn) return false; // not the turn it was Set
+  } else return false;
+  if (e.trigger && !(ev && ev.kind === e.trigger)) return false;
+  return !!e.canActivate(H, s, p, c, ev);
+}
+function activationsFor(s, p, c, ev, minSpeed) {
+  if (!canStart(s, p, c, ev, minSpeed)) return [];
+  const e = def(c).effect;
+  if (e.targets) return e.targets(H, s, p, c).map((t) => ({ type: 'activate', uid: c.uid, target: t }));
+  return [{ type: 'activate', uid: c.uid }];
+}
+function responses(s, p) {
+  const top = s.chain[s.chain.length - 1];
+  const minSpeed = Math.max(2, top ? top.speed : 2); // only Quick-Play Spells and Traps (speed 2+) can respond
+  const ev = top ? null : s.prio && s.prio.trigger;
+  const me = s.players[p];
+  const out = [];
+  for (const u of [...me.sz, ...me.hand]) if (u != null) out.push(...activationsFor(s, p, s.cards[u], ev, minSpeed));
+  return out;
+}
+
+export function legalActions(s) {
+  if (s.winner != null || s.waiting == null) return [];
+  const p = s.waiting;
+  const me = s.players[p], opp = s.players[other(p)];
+  if (s.prio) return [{ type: 'pass' }, ...responses(s, p)];
+  if (s.discarding) return me.hand.map((uid) => ({ type: 'discard', uid }));
+  const out = [];
+  const mainPhase = s.phase === 'main1' || s.phase === 'main2';
+  if (mainPhase) {
+    for (const uid of me.hand) {
+      const c = s.cards[uid], d = def(c);
+      if (d.kind === 'monster') {
+        if (me.normalSummoned) continue;
+        for (const tr of tributeSets(s, p, tributesNeeded(d.level))) {
+          if (freeMZ(s, p) + tr.length < 1) continue;
+          out.push({ type: 'summon', uid, tributes: tr }, { type: 'set', uid, tributes: tr });
+        }
+      } else {
+        if (freeIdx(me.sz) >= 0) out.push({ type: 'setST', uid });
+        out.push(...activationsFor(s, p, c, null, 1));
+      }
+    }
+    for (const c of spellTraps(s, p)) if (!c.faceUp && def(c).kind === 'spell') out.push(...activationsFor(s, p, c, null, 1));
+    for (const c of monsters(s, p)) {
+      if (c.faceUp && !c.attacked && !c.posChanged && c.summonTurn !== s.turn) out.push({ type: 'changePos', uid: c.uid });
+      if (!c.faceUp && c.setTurn < s.turn && !c.posChanged) out.push({ type: 'flipSummon', uid: c.uid });
+    }
+  }
+  if (s.phase === 'battle' && s.turn > 1) {
+    const targets = monsters(s, other(p));
+    for (const c of monsters(s, p)) {
+      if (!c.faceUp || c.pos !== 'atk' || c.attacked) continue;
+      if (!targets.length) out.push({ type: 'attack', uid: c.uid, target: null });
+      else for (const t of targets) out.push({ type: 'attack', uid: c.uid, target: t.uid });
+    }
+  }
+  if (s.phase === 'main1' && s.turn > 1) out.push({ type: 'toBattle' });
+  if (s.phase === 'battle') out.push({ type: 'toMain2' });
+  out.push({ type: 'endTurn' });
+  return out;
+}
+
+const keyOf = (a) => JSON.stringify({ ...a, zone: undefined });
+
+// ---- applying an action -------------------------------------------------------------------------------------------
+export function apply(s, action) {
+  s.events = [];
+  const legal = legalActions(s);
+  const k = keyOf(action);
+  if (!legal.some((a) => keyOf(a) === k)) return { events: [], error: 'illegal action: ' + k };
+  const p = s.waiting;
+  const me = s.players[p];
+  switch (action.type) {
+    case 'summon':
+    case 'set': {
+      const c = s.cards[action.uid];
+      for (const t of action.tributes || []) sendToGy(s, t, 'tribute');
+      let z = Number.isInteger(action.zone) && me.mz[action.zone] == null ? action.zone : freeIdx(me.mz);
+      detach(s, c);
+      attach(s, c, 'mz', z, p);
+      me.normalSummoned = true;
+      c.summonTurn = s.turn;
+      c.posChanged = false;
+      if (action.type === 'summon') {
+        c.faceUp = true; c.pos = 'atk'; c.setTurn = -1;
+        emit(s, { t: 'summon', kind: (action.tributes || []).length ? 'tribute' : 'normal', uid: c.uid, p, zone: z, pos: 'atk', tributes: action.tributes || [] });
+        openTrigger(s, { kind: 'summoned', uid: c.uid });
+      } else {
+        c.faceUp = false; c.pos = 'def'; c.setTurn = s.turn;
+        emit(s, { t: 'set', uid: c.uid, p, zone: z, tributes: action.tributes || [] });
+      }
+      break;
+    }
+    case 'flipSummon': {
+      const c = s.cards[action.uid];
+      c.faceUp = true; c.pos = 'atk'; c.posChanged = true;
+      emit(s, { t: 'flip', uid: c.uid, p, kind: 'flipSummon' });
+      openTrigger(s, { kind: 'summoned', uid: c.uid });
+      break;
+    }
+    case 'changePos': {
+      const c = s.cards[action.uid];
+      c.pos = c.pos === 'atk' ? 'def' : 'atk';
+      c.posChanged = true;
+      emit(s, { t: 'changePos', uid: c.uid, p, pos: c.pos });
+      break;
+    }
+    case 'setST': {
+      const c = s.cards[action.uid];
+      const z = Number.isInteger(action.zone) && me.sz[action.zone] == null ? action.zone : freeIdx(me.sz);
+      detach(s, c);
+      attach(s, c, 'sz', z, p);
+      c.faceUp = false; c.setTurn = s.turn;
+      emit(s, { t: 'setST', uid: c.uid, p, zone: z });
+      break;
+    }
+    case 'activate': activate(s, p, action); break;
+    case 'pass': {
+      s.prio.passes++;
+      s.prio.player = other(s.prio.player);
+      break;
+    }
+    case 'attack': declareAttack(s, p, action.uid, action.target); break;
+    case 'toBattle': s.phase = 'battle'; emit(s, { t: 'phase', phase: 'battle', p }); break;
+    case 'toMain2': s.phase = 'main2'; emit(s, { t: 'phase', phase: 'main2', p }); break;
+    case 'endTurn': endTurn(s); break;
+    case 'discard': {
+      sendToGy(s, action.uid, 'discard');
+      if (me.hand.length <= HAND_LIMIT) { s.discarding = false; nextTurn(s); }
+      break;
+    }
+  }
+  checkWin(s);
+  settle(s);
+  return { events: s.events };
+}
+
+function endTurn(s) {
+  const p = s.turnPlayer;
+  s.phase = 'end';
+  emit(s, { t: 'phase', phase: 'end', p });
+  if (s.players[p].hand.length > HAND_LIMIT) { s.discarding = true; return; }
+  nextTurn(s);
+}
+function nextTurn(s) { startTurn(s); }
+
+// Open a response window for the opponent (the turn player has implicitly passed).
+function openTrigger(s, trigger) {
+  s.prio = { player: other(s.turnPlayer), passes: 1, trigger };
+}
+
+function activate(s, p, action) {
+  const c = s.cards[action.uid];
+  const d = def(c);
+  const me = s.players[p];
+  if (c.loc === 'hand') {
+    const z = freeIdx(me.sz);
+    detach(s, c);
+    attach(s, c, 'sz', z, p);
+  }
+  c.faceUp = true;
+  const trigger = s.chain.length ? null : (s.prio && s.prio.trigger) || null;
+  const link = { ctrl: p, uid: c.uid, target: action.target, speed: d.effect.speed, negated: false, trigger };
+  s.chain.push(link);
+  emit(s, { t: 'activate', uid: c.uid, p, zone: c.zone, target: action.target, chainLink: s.chain.length });
+  if (s.prio) { s.prio.passes = 0; s.prio.player = other(p); }
+  else s.prio = { player: other(p), passes: 0, trigger: null };
+}
+
+function declareAttack(s, p, atkUid, tgtUid) {
+  const a = s.cards[atkUid];
+  a.attacked = true;
+  s.flow = { kind: 'attack', atk: atkUid, tgt: tgtUid, negated: false, endBattle: false };
+  emit(s, { t: 'attack', uid: atkUid, target: tgtUid, p });
+  openTrigger(s, { kind: 'attackDeclared', attacker: atkUid, target: tgtUid });
+}
+
+function closePrio(s) {
+  while (s.chain.length) {
+    const link = s.chain.pop();
+    const c = s.cards[link.uid];
+    emit(s, { t: 'resolve', uid: link.uid, p: link.ctrl, chainLink: s.chain.length + 1 });
+    if (!link.negated) def(c).effect.resolve(H, s, link);
+    if (c.loc === 'sz') sendToGy(s, c.uid, 'spent');
+    checkWin(s);
+    if (s.winner != null) break;
+  }
+  s.prio = null;
+  if (s.winner == null && s.flow && s.flow.kind === 'attack') finishAttack(s);
+}
+
+function finishAttack(s) {
+  const f = s.flow;
+  s.flow = null;
+  const a = s.cards[f.atk];
+  if (f.endBattle) { s.phase = 'main2'; emit(s, { t: 'phase', phase: 'main2', p: s.turnPlayer }); }
+  if (f.negated || a.loc !== 'mz') { emit(s, { t: 'attackNegated', uid: f.atk }); return; }
+  const defender = other(a.ctrl);
+  if (f.tgt == null) {
+    if (monsters(s, defender).length) return; // a monster appeared meanwhile: the attack is cancelled
+    emit(s, { t: 'directAttack', uid: a.uid });
+    damage(s, defender, atk(a));
+    return;
+  }
+  const t = s.cards[f.tgt];
+  if (t.loc !== 'mz') return; // the target left the field: attack cancelled
+  if (!t.faceUp) { t.faceUp = true; emit(s, { t: 'flip', uid: t.uid, p: t.ctrl, kind: 'battle' }); }
+  const A = atk(a);
+  if (t.pos === 'atk') {
+    const T = atk(t);
+    emit(s, { t: 'battle', attacker: a.uid, target: t.uid, A, T });
+    if (A > T) { destroyBattle(s, t); damage(s, t.ctrl, A - T); }
+    else if (A < T) { const ctrl = a.ctrl; destroyBattle(s, a); damage(s, ctrl, T - A); }
+    else { destroyBattle(s, t); destroyBattle(s, a); }
+  } else {
+    const D = dfn(t);
+    emit(s, { t: 'battle', attacker: a.uid, target: t.uid, A, T: D, defense: true });
+    if (A > D) destroyBattle(s, t);
+    else if (A < D) damage(s, a.ctrl, D - A);
+  }
+}
+function destroyBattle(s, c) { if (c.loc === 'mz') sendToGy(s, c.uid, 'battle'); }
+
+// Move the duel forward until a player must decide something. Players with nothing legal to respond with pass
+// automatically, so the human is only asked when they actually have a response.
+function settle(s) {
+  for (let guard = 0; guard < 1000; guard++) {
+    if (s.winner != null) { s.waiting = null; s.prio = null; s.flow = null; s.chain = []; return; }
+    if (s.prio) {
+      if (s.prio.passes >= 2) { closePrio(s); continue; }
+      if (responses(s, s.prio.player).length === 0) { s.prio.passes++; s.prio.player = other(s.prio.player); continue; }
+      s.waiting = s.prio.player;
+      return;
+    }
+    s.waiting = s.turnPlayer;
+    return;
+  }
+  throw new Error('settle did not converge');
+}
+
+// Test helper: put a card straight into a place (so a test can set up a board without playing to it).
+export const testing = {
+  place(s, p, id, loc, opts = {}) {
+    const uid = ++s.uid;
+    const c = { uid, id, owner: p, ctrl: p, loc: null, zone: -1, faceUp: !!opts.faceUp, pos: opts.pos || 'atk', setTurn: opts.setTurn ?? -1, summonTurn: opts.summonTurn ?? -1, attacked: false, posChanged: false };
+    s.cards[uid] = c;
+    const zone = opts.zone ?? (loc === 'mz' ? freeIdx(s.players[p].mz) : loc === 'sz' ? freeIdx(s.players[p].sz) : -1);
+    attach(s, c, loc, zone, p);
+    return uid;
+  },
+  clearHand(s, p) { for (const u of [...s.players[p].hand]) { const c = s.cards[u]; detach(s, c); attach(s, c, 'banish'); } },
+  settle,
+};

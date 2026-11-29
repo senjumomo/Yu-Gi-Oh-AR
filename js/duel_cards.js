@@ -1,0 +1,186 @@
+// Card data and effects for the duel engine. Pure data + functions: no DOM, no three.js, so it runs in Node.
+//
+// Effects get the engine's helper object `H` (so this file never imports the engine) and the duel state `s`:
+//   effect.speed          1 = Normal Spell, 2 = Quick-Play / Trap
+//   effect.trigger        'attackDeclared' | 'summoned' | undefined (undefined = can chain to anything)
+//   effect.canActivate(H, s, ctrl, self, ev)   may it be activated now? (`ev` is the trigger event, if any)
+//   effect.targets(H, s, ctrl, self)           optional: uids the activator can choose from (one target)
+//   effect.resolve(H, s, link)                 link = { ctrl, uid, target, negated }
+// Card names and stats are game data. No card art lives in this repo; images load at runtime.
+
+export const CARDS = {};
+
+function monster(id, name, level, atk, def, type = 'Warrior', attr = 'EARTH') {
+  CARDS[id] = { id, name, kind: 'monster', level, atk, def, type, attr };
+}
+function spell(id, name, sub, text, effect) {
+  CARDS[id] = { id, name, kind: 'spell', sub, text, effect };
+}
+function trap(id, name, text, effect) {
+  CARDS[id] = { id, name, kind: 'trap', sub: 'normal', text, effect };
+}
+
+// ---- Monsters (all vanilla: Normal Monsters only, no effects) -------------------------------------------------
+monster('celtic_guardian', 'Celtic Guardian', 4, 1400, 1200, 'Warrior', 'EARTH');
+monster('feral_imp', 'Feral Imp', 4, 1300, 1400, 'Fiend', 'DARK');
+monster('giant_soldier_of_stone', 'Giant Soldier of Stone', 3, 1300, 2000, 'Rock', 'EARTH');
+monster('mammoth_graveyard', 'Mammoth Graveyard', 3, 1200, 800, 'Dinosaur', 'EARTH');
+monster('silver_fang', 'Silver Fang', 3, 1200, 800, 'Beast', 'EARTH');
+monster('battle_ox', 'Battle Ox', 4, 1700, 1000, 'Beast-Warrior', 'EARTH');
+monster('axe_raider', 'Axe Raider', 4, 1700, 1150, 'Warrior', 'EARTH');
+monster('hitotsu_me_giant', 'Hitotsu-Me Giant', 4, 1200, 1000, 'Beast-Warrior', 'EARTH');
+monster('la_jinn', 'La Jinn the Mystical Genie of the Lamp', 4, 1800, 1000, 'Fiend', 'DARK');
+monster('curse_of_dragon', 'Curse of Dragon', 5, 2000, 1500, 'Dragon', 'DARK');
+monster('summoned_skull', 'Summoned Skull', 6, 2500, 1200, 'Fiend', 'DARK');
+monster('beast_of_talwar', 'Beast of Talwar', 6, 2100, 800, 'Fiend', 'DARK');
+monster('gaia_the_fierce_knight', 'Gaia The Fierce Knight', 7, 2300, 2100, 'Warrior', 'EARTH');
+monster('red_eyes_black_dragon', 'Red-Eyes Black Dragon', 7, 2400, 2000, 'Dragon', 'DARK');
+monster('dark_magician', 'Dark Magician', 7, 2500, 2100, 'Spellcaster', 'DARK');
+monster('blue_eyes_white_dragon', 'Blue-Eyes White Dragon', 8, 3000, 2500, 'Dragon', 'LIGHT');
+
+// ---- Spells ---------------------------------------------------------------------------------------------------
+spell('pot_of_greed', 'Pot of Greed', 'normal', 'Draw 2 cards.', {
+  speed: 1,
+  canActivate: (H, s, ctrl) => s.players[ctrl].deck.length >= 2,
+  resolve: (H, s, link) => H.draw(s, link.ctrl, 2),
+});
+
+spell('raigeki', 'Raigeki', 'normal', "Destroy all monsters your opponent controls.", {
+  speed: 1,
+  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).length > 0,
+  resolve: (H, s, link) => H.monsters(s, 1 - link.ctrl).forEach((c) => H.destroy(s, c.uid)),
+});
+
+spell('dark_hole', 'Dark Hole', 'normal', 'Destroy all monsters on the field.', {
+  speed: 1,
+  canActivate: (H, s) => H.monsters(s, 0).length + H.monsters(s, 1).length > 0,
+  resolve: (H, s) => [0, 1].forEach((p) => H.monsters(s, p).forEach((c) => H.destroy(s, c.uid))),
+});
+
+spell('monster_reborn', 'Monster Reborn', 'normal', 'Special Summon 1 monster from either Graveyard.', {
+  speed: 1,
+  targets: (H, s, ctrl) => [0, 1].flatMap((p) => s.players[p].gy.filter((u) => s.cards[u].id && H.def(s.cards[u]).kind === 'monster')),
+  canActivate: (H, s, ctrl, self) => H.freeMZ(s, ctrl) > 0 && [0, 1].some((p) => s.players[p].gy.some((u) => H.def(s.cards[u]).kind === 'monster')),
+  resolve: (H, s, link) => {
+    const c = s.cards[link.target];
+    if (c && c.loc === 'gy' && H.freeMZ(s, link.ctrl) > 0) H.specialSummon(s, link.target, link.ctrl, 'atk');
+  },
+});
+
+spell('fissure', 'Fissure', 'normal', "Destroy the face-up monster your opponent controls with the lowest ATK.", {
+  speed: 1,
+  canActivate: (H, s, ctrl) => H.monsters(s, 1 - ctrl).some((c) => c.faceUp),
+  resolve: (H, s, link) => {
+    const ups = H.monsters(s, 1 - link.ctrl).filter((c) => c.faceUp);
+    if (!ups.length) return;
+    ups.sort((a, b) => H.atk(a) - H.atk(b));
+    H.destroy(s, ups[0].uid);
+  },
+});
+
+spell('hinotama', 'Hinotama', 'normal', 'Inflict 500 damage to your opponent.', {
+  speed: 1,
+  canActivate: () => true,
+  resolve: (H, s, link) => H.damage(s, 1 - link.ctrl, 500),
+});
+
+spell('dian_keto', 'Dian Keto the Cure Master', 'normal', 'Gain 1000 Life Points.', {
+  speed: 1,
+  canActivate: () => true,
+  resolve: (H, s, link) => H.heal(s, link.ctrl, 1000),
+});
+
+spell('heavy_storm', 'Heavy Storm', 'normal', 'Destroy all other Spell and Trap Cards on the field.', {
+  speed: 1,
+  canActivate: (H, s, ctrl, self) => [0, 1].some((p) => H.spellTraps(s, p).some((c) => c.uid !== self.uid)),
+  resolve: (H, s, link) => [0, 1].forEach((p) => H.spellTraps(s, p).forEach((c) => { if (c.uid !== link.uid) H.destroy(s, c.uid); })),
+});
+
+spell('mystical_space_typhoon', 'Mystical Space Typhoon', 'quick', 'Target 1 Spell/Trap on the field; destroy it.', {
+  speed: 2,
+  targets: (H, s, ctrl, self) => [0, 1].flatMap((p) => H.spellTraps(s, p).filter((c) => c.uid !== self.uid).map((c) => c.uid)),
+  canActivate: (H, s, ctrl, self) => [0, 1].some((p) => H.spellTraps(s, p).some((c) => c.uid !== self.uid)),
+  resolve: (H, s, link) => {
+    const c = s.cards[link.target];
+    if (c && c.loc === 'sz') H.destroy(s, c.uid);
+  },
+});
+
+// ---- Traps ----------------------------------------------------------------------------------------------------
+const attackedByOpponent = (s, ctrl, ev) => ev && ev.kind === 'attackDeclared' && s.cards[ev.attacker] && s.cards[ev.attacker].ctrl !== ctrl;
+
+trap('mirror_force', 'Mirror Force', "When an opponent's monster declares an attack: destroy all your opponent's Attack Position monsters.", {
+  speed: 2,
+  trigger: 'attackDeclared',
+  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
+  resolve: (H, s, link) => H.monsters(s, 1 - link.ctrl).filter((c) => c.pos === 'atk').forEach((c) => H.destroy(s, c.uid)),
+});
+
+trap('negate_attack', 'Negate Attack', "When an opponent's monster declares an attack: negate the attack, then end the Battle Phase.", {
+  speed: 2,
+  trigger: 'attackDeclared',
+  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
+  resolve: (H, s) => { if (s.flow && s.flow.kind === 'attack') { s.flow.negated = true; s.flow.endBattle = true; } },
+});
+
+trap('sakuretsu_armor', 'Sakuretsu Armor', "When an opponent's monster declares an attack: destroy the attacking monster.", {
+  speed: 2,
+  trigger: 'attackDeclared',
+  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
+  resolve: (H, s) => { if (s.flow && s.flow.kind === 'attack') H.destroy(s, s.flow.atk); },
+});
+
+trap('magic_cylinder', 'Magic Cylinder', "When an opponent's monster declares an attack: negate the attack, and inflict damage to your opponent equal to its ATK.", {
+  speed: 2,
+  trigger: 'attackDeclared',
+  canActivate: (H, s, ctrl, self, ev) => attackedByOpponent(s, ctrl, ev),
+  resolve: (H, s, link) => {
+    if (!(s.flow && s.flow.kind === 'attack')) return;
+    const a = s.cards[s.flow.atk];
+    s.flow.negated = true;
+    if (a && a.loc === 'mz') H.damage(s, 1 - link.ctrl, H.atk(a));
+  },
+});
+
+trap('trap_hole', 'Trap Hole', 'When your opponent Normal or Flip Summons 1 monster with 1000 or more ATK: destroy that monster.', {
+  speed: 2,
+  trigger: 'summoned',
+  canActivate: (H, s, ctrl, self, ev) => {
+    if (!ev || ev.kind !== 'summoned') return false;
+    const c = s.cards[ev.uid];
+    return !!c && c.loc === 'mz' && c.ctrl !== ctrl && H.atk(c) >= 1000;
+  },
+  resolve: (H, s, link) => {
+    const ev = link.trigger;
+    const c = ev && s.cards[ev.uid];
+    if (c && c.loc === 'mz') H.destroy(s, c.uid);
+  },
+});
+
+// ---- Starter decks (40 cards each, at most 3 copies of a card) --------------------------------------------------
+function deck(spec) {
+  const out = [];
+  for (const [id, n] of Object.entries(spec)) for (let i = 0; i < n; i++) out.push(id);
+  return out;
+}
+
+export const STARTER_DECKS = {
+  dragons_and_warriors: {
+    name: 'Dragons & Warriors',
+    cards: deck({
+      blue_eyes_white_dragon: 2, red_eyes_black_dragon: 2, curse_of_dragon: 3, summoned_skull: 2, gaia_the_fierce_knight: 2,
+      battle_ox: 3, axe_raider: 3, celtic_guardian: 3, giant_soldier_of_stone: 3, mammoth_graveyard: 3, silver_fang: 3,
+      pot_of_greed: 1, raigeki: 1, monster_reborn: 1, dark_hole: 1, fissure: 1, dian_keto: 1, mystical_space_typhoon: 1,
+      mirror_force: 1, trap_hole: 1, negate_attack: 1, sakuretsu_armor: 1,
+    }),
+  },
+  spellcasters_and_fiends: {
+    name: 'Spellcasters & Fiends',
+    cards: deck({
+      dark_magician: 2, summoned_skull: 1, beast_of_talwar: 2, la_jinn: 3, feral_imp: 3, hitotsu_me_giant: 3, celtic_guardian: 2,
+      giant_soldier_of_stone: 2, battle_ox: 2, silver_fang: 3, mammoth_graveyard: 3, gaia_the_fierce_knight: 1, axe_raider: 2,
+      pot_of_greed: 1, heavy_storm: 1, hinotama: 2, dark_hole: 1, monster_reborn: 1, mystical_space_typhoon: 1, dian_keto: 1,
+      mirror_force: 1, magic_cylinder: 1, trap_hole: 1,
+    }),
+  },
+};
