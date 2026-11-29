@@ -69,11 +69,32 @@ curl for the real network data (cached in the system temp folder), and pass `?fx
 trigger the thinning-out (the emulated-hand runs also pass `&confirm=30`, because "Sure?" would time out).
 What they can't check: how it feels on the headset (comfort, hand tracking, performance, haptics, sound).
 
-## Duel mode (in progress, branch `duel-mode`)
-A Yu-Gi-Oh! duel against an AI, planned to play on a playmat in AR. So far only the rules exist (no screen yet):
-- `js/duel_engine.js`: the rules (turn phases, summons and tributes, battle, Spells/Traps/Quick-Play with a proper
-  chain and response windows). Plain JS, no DOM, so it runs in Node. The state is plain JSON.
-- `js/duel_cards.js`: 16 vanilla monsters, 9 Spells, 5 Traps and two 40-card starter decks.
-- `js/duel_ai.js`: a simple opponent that picks one of the engine's legal actions.
-- `tests/duel.test.mjs`: `node --test tests/duel.test.mjs`. Rule scenarios plus 300 full AI-vs-AI duels.
-Not covered yet: monster effects, Fusion/Synchro/Xyz, Field/Continuous/Equip cards, Counter Traps.
+## Duel mode
+Pick **Duel the AI** on the start page, choose a deck, and play a full Yu-Gi-Oh! duel on a real-sized playmat (5.9 × 8.6 cm
+cards, about 70 cm wide) on your table in mixed reality, or on screen with the mouse. The AI plays the other deck.
+
+- **Your turn:** point at (or pinch) a card in your hand to select it, then press **Summon**, **Set** or **Activate** on the
+  command bar to the right of the mat. Level 5+ monsters ask you to tap the monsters to Tribute. Tap a monster on your field
+  in the Battle Phase to attack, then tap what to attack (or **Direct attack**). **Battle Phase**, **Main Phase 2** and
+  **End Turn** are on the same bar.
+- **Responding:** when the opponent summons or attacks and you have a Trap or Quick-Play Spell that fits, you are asked;
+  otherwise the duel carries on by itself. Chains resolve last-in-first-out.
+- **Reading cards:** tapping any face-up card (or one of yours) shows it large on the left, in the foil shader, with its
+  text. Tap a Graveyard pile to browse it (and to pick a Monster Reborn target).
+- **The mat:** **Move mat** (left of the mat) lets you pick the mat up and put it on your real table; **Higher / Lower** and
+  **Face me** fine-tune it. The mat starts about 50 cm in front of you, 50 cm below your eyes.
+- **What's in it:** 16 Normal Monsters, 9 Spells, 5 Traps, two 40-card starter decks (`js/duel_cards.js`). Real card scans load
+  from YGOPRODeck at runtime (a made-up face shows meanwhile); nothing from them is stored in the repo.
+- **Not there yet:** monster effects, Fusion/Synchro/Xyz, Field/Continuous/Equip cards, Counter Traps, online play.
+
+How it is built:
+- `js/duel_engine.js`: the rules (phases, summons and tributes, battle, Spells/Traps/Quick-Play with a chain and response
+  windows). Plain JS, no DOM, runs in Node. The state is plain JSON.
+- `js/duel_cards.js`: the cards and decks. `js/duel_ai.js`: the opponent (it only picks one of the engine's legal actions).
+- `js/duel_scene.js`: the mat, cards and menus in three.js. It plays the engine's *events* one at a time (so cards move in the
+  order things happened) and checks afterwards that what it shows matches the engine. `js/duel_art.js`: the mat and the
+  made-up card faces.
+- Tests: `node --test tests/duel.test.mjs` (rules, 300 AI-vs-AI duels), `node tools/e2e-duel.mjs` (plays by clicking the
+  on-screen menus in headless Chromium, then lets the AI play a whole duel in the scene), `node tools/e2e-duel-xr.mjs`
+  (emulated Quest 3: aim and pull the trigger, `HANDS=1` / `DIRECT=1` for bare hands, drag the mat).
+  `node tools/shots-duel.mjs` just saves screenshots.

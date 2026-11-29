@@ -32,7 +32,7 @@ monster('hitotsu_me_giant', 'Hitotsu-Me Giant', 4, 1200, 1000, 'Beast-Warrior', 
 monster('la_jinn', 'La Jinn the Mystical Genie of the Lamp', 4, 1800, 1000, 'Fiend', 'DARK');
 monster('curse_of_dragon', 'Curse of Dragon', 5, 2000, 1500, 'Dragon', 'DARK');
 monster('summoned_skull', 'Summoned Skull', 6, 2500, 1200, 'Fiend', 'DARK');
-monster('beast_of_talwar', 'Beast of Talwar', 6, 2100, 800, 'Fiend', 'DARK');
+monster('beast_of_talwar', 'Beast of Talwar', 6, 2400, 2150, 'Fiend', 'DARK');
 monster('gaia_the_fierce_knight', 'Gaia The Fierce Knight', 7, 2300, 2100, 'Warrior', 'EARTH');
 monster('red_eyes_black_dragon', 'Red-Eyes Black Dragon', 7, 2400, 2000, 'Dragon', 'DARK');
 monster('dark_magician', 'Dark Magician', 7, 2500, 2100, 'Spellcaster', 'DARK');
@@ -184,3 +184,128 @@ export const STARTER_DECKS = {
     }),
   },
 };
+
+// ---- Real-world ids (YGOPRODeck / card password) and print rarity: the page loads the scans from YGOPRODeck at runtime ----
+const META = {
+ "celtic_guardian": {
+  "ygo": 91152256,
+  "rarity": "Common"
+ },
+ "feral_imp": {
+  "ygo": 41392891,
+  "rarity": "Common"
+ },
+ "giant_soldier_of_stone": {
+  "ygo": 13039848,
+  "rarity": "Common"
+ },
+ "mammoth_graveyard": {
+  "ygo": 40374923,
+  "rarity": "Common"
+ },
+ "silver_fang": {
+  "ygo": 90357090,
+  "rarity": "Common"
+ },
+ "battle_ox": {
+  "ygo": 5053103,
+  "rarity": "Common"
+ },
+ "axe_raider": {
+  "ygo": 48305365,
+  "rarity": "Common"
+ },
+ "hitotsu_me_giant": {
+  "ygo": 76184692,
+  "rarity": "Common"
+ },
+ "la_jinn": {
+  "ygo": 97590747,
+  "rarity": "Rare"
+ },
+ "curse_of_dragon": {
+  "ygo": 28279543,
+  "rarity": "Super Rare"
+ },
+ "summoned_skull": {
+  "ygo": 70781052,
+  "rarity": "Ultra Rare"
+ },
+ "beast_of_talwar": {
+  "ygo": 11761845,
+  "rarity": "Rare"
+ },
+ "gaia_the_fierce_knight": {
+  "ygo": 6368038,
+  "rarity": "Super Rare"
+ },
+ "red_eyes_black_dragon": {
+  "ygo": 74677422,
+  "rarity": "Ultra Rare"
+ },
+ "dark_magician": {
+  "ygo": 46986414,
+  "rarity": "Ultra Rare"
+ },
+ "blue_eyes_white_dragon": {
+  "ygo": 89631139,
+  "rarity": "Ultra Rare"
+ },
+ "pot_of_greed": {
+  "ygo": 55144522,
+  "rarity": "Rare"
+ },
+ "raigeki": {
+  "ygo": 12580477,
+  "rarity": "Super Rare"
+ },
+ "dark_hole": {
+  "ygo": 53129443,
+  "rarity": "Super Rare"
+ },
+ "monster_reborn": {
+  "ygo": 83764719,
+  "rarity": "Ultra Rare"
+ },
+ "fissure": {
+  "ygo": 66788016,
+  "rarity": "Common"
+ },
+ "hinotama": {
+  "ygo": 46130346,
+  "rarity": "Common"
+ },
+ "dian_keto": {
+  "ygo": 84257640,
+  "rarity": "Common"
+ },
+ "heavy_storm": {
+  "ygo": 19613556,
+  "rarity": "Super Rare"
+ },
+ "mystical_space_typhoon": {
+  "ygo": 5318639,
+  "rarity": "Super Rare"
+ },
+ "mirror_force": {
+  "ygo": 44095762,
+  "rarity": "Ultra Rare"
+ },
+ "negate_attack": {
+  "ygo": 14315573,
+  "rarity": "Common"
+ },
+ "sakuretsu_armor": {
+  "ygo": 56120475,
+  "rarity": "Super Rare"
+ },
+ "magic_cylinder": {
+  "ygo": 62279055,
+  "rarity": "Super Rare"
+ },
+ "trap_hole": {
+  "ygo": 4206964,
+  "rarity": "Common"
+ }
+};
+for (const [id, m] of Object.entries(META)) Object.assign(CARDS[id], m);

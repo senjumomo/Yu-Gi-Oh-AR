@@ -23,11 +23,14 @@ covers the app. Read the relevant one before changing it.
 - Plain-language summaries; be upfront about what couldn't be tested on a real device (camera, haptics,
   motion feel, performance, headset hand tracking).
 - Push to `main` only when asked unless told otherwise.
-- **Duel mode** (branch `duel-mode`, not on `main` yet): `js/duel_engine.js` + `js/duel_cards.js` + `js/duel_ai.js`
-  are pure JS with tests (`node --test tests/duel.test.mjs`). Engine API: `createDuel`, `legalActions(s)` (for
-  `s.waiting`), `apply(s, action)` returning `{events}` for animation. Players with no legal response are passed
-  automatically (`settle`). Speed-1 Spells can never be chained (tested). Next: a flat 2D duel screen, then the AR
-  playmat with hand input. Don't import engine files from `main.js` before `tools/stamp.py` is re-run.
+- **Duel mode** (`js/duel_*.js`, see README "Duel mode"): the engine/cards/AI are pure JS with tests (`node --test tests/duel.test.mjs`);
+  the scene (`duel_scene.js`) turns engine EVENTS into motion (a `view` model updated per event, eased poses) and the
+  engine's `legalActions` into menus. Engine API: `createDuel`, `legalActions(s)` (for `s.waiting`), `apply(s, action)` →
+  `{events}`. Players with no legal response are passed automatically (`settle`); speed-1 Spells can never be chained
+  (tested). The human is always seat 0. Check duel changes with `tools/e2e-duel.mjs` (clicks the real menus, then an AI-vs-AI
+  duel) and `tools/e2e-duel-xr.mjs` (emulated Quest); `?mode=duel&seed=N&first=0|1&duelspeed=8&autoduel=1` on the page for
+  tests. Real-headset feel (hand tracking, comfort, the mat on a real table, performance) is untested: say so.
+  Card data (`ygo` ids, stats) was checked against YGOPRODeck; verify any new card the same way.
 
 ## Environment setup (cloud container)
 

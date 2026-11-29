@@ -1,0 +1,956 @@
+// The duel on a real-sized playmat (Meta Quest passthrough, or the flat preview). It shows what duel_engine.js
+// decides: the engine plays by the rules, this file turns its events into motion and its legal actions into
+// things you can touch.
+//
+// How it fits together:
+//  * `view` mirrors the engine's state, but is updated one EVENT at a time as the animations play, so cards move
+//    in the order things happened. After each batch it is checked against the engine (and fixed if it drifted).
+//  * Every card has a target pose derived from its view state; the card eases toward it each frame.
+//  * The human is always player 0 (the near side). `run()` loops: AI turns play themselves, for yours it shows
+//    the menu and waits for you to pick one of the engine's legal actions.
+import * as THREE from "three";
+import * as UI from "./ui.js";
+import * as P from "./packs.js";
+import { makeHoloMaterial, holoTexture, updateTilt } from "./shaders.js";
+import { makeSoftGlow } from "./fx.js";
+import { roundedMask } from "./art.js";
+import { createDuel, legalActions, apply } from "./duel_engine.js";
+import { chooseAction } from "./duel_ai.js";
+import { CARDS } from "./duel_cards.js";
+import { CARD, MAT, zoneXZ, drawMat, drawCardFace } from "./duel_art.js";
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const smooth = (cur, target, dt, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const BIG = { w: 0.118, h: 0.118 * CARD.h / CARD.w };
+const HAND_TILT = 1.0;                       // how far the cards in your hand lean back (radians from flat)
+const PHASES = ["draw", "standby", "main1", "battle", "main2", "end"];
+const PHASE_NAME = { draw: "Draw", standby: "Standby", main1: "Main 1", battle: "Battle", main2: "Main 2", end: "End" };
+const keyOf = (a) => JSON.stringify({ ...a, zone: undefined });
+
+// ---- panel painters --------------------------------------------------------------------------------------------------
+function drawLP(ctx, w, h, st) {
+  if (st.lp == null) return;
+  UI.glass(ctx, 0, 0, w, h, { r: 9, alpha: 0.82, tint: st.active ? st.color : null });
+  ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  ctx.fillStyle = st.color; ctx.font = `800 12px ${UI.FONT}`; ctx.letterSpacing = "1.5px";
+  ctx.fillText(st.name.toUpperCase(), 14, 15); ctx.letterSpacing = "0px";
+  ctx.textAlign = "right"; ctx.fillStyle = UI.THEME.text; ctx.font = `800 30px ${UI.FONT}`;
+  ctx.fillText(String(Math.round(st.lp)), w - 14, 40);
+  ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.beginPath(); ctx.roundRect(14, h - 14, w - 28, 5, 2.5); ctx.fill();
+  ctx.fillStyle = st.color; ctx.beginPath(); ctx.roundRect(14, h - 14, Math.max(5, (w - 28) * clamp01(st.lp / st.max)), 5, 2.5); ctx.fill();
+}
+function drawStatus(ctx, w, h, st) {
+  if (!st.phase) return;
+  UI.glass(ctx, 0, 0, w, h, { r: h / 2 - 3, alpha: 0.78 });
+  ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  ctx.font = `800 14px ${UI.FONT}`; ctx.fillStyle = st.mine ? UI.THEME.gold : UI.THEME.pink;
+  ctx.fillText(st.mine ? "YOUR TURN" : "OPPONENT'S TURN", 20, h / 2 - 1);
+  ctx.textAlign = "right"; ctx.fillStyle = UI.THEME.dim; ctx.font = `700 12px ${UI.FONT}`;
+  ctx.fillText(`Turn ${st.turn}`, w - 20, h / 2 - 9);
+  const chips = ["main1", "battle", "main2", "end"], cw = 46, gap = 4;
+  let x = w - 20 - chips.length * (cw + gap) + gap;
+  for (const c of chips) {
+    const on = c === st.phase || (c === "main1" && (st.phase === "draw" || st.phase === "standby"));
+    ctx.fillStyle = on ? (st.mine ? UI.THEME.gold : UI.THEME.pink) : "rgba(255,255,255,0.1)";
+    ctx.beginPath(); ctx.roundRect(x, h - 17, cw, 9, 4.5); ctx.fill();
+    x += cw + gap;
+  }
+}
+function drawInspect(ctx, w, h, st) {
+  if (!st.name) return;
+  UI.glass(ctx, 0, 0, w, h, { r: 9, alpha: 0.86 });
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  UI.fit(ctx, st.name, w - 24, 17, 10, "800"); ctx.fillStyle = UI.THEME.text; ctx.fillText(st.name, 12, 24);
+  ctx.font = `600 11.5px ${UI.FONT}`; ctx.fillStyle = UI.THEME.dim; ctx.fillText(st.line, 12, 40);
+  if (st.stats) { ctx.font = `800 14px ${UI.FONT}`; ctx.fillStyle = UI.THEME.gold; ctx.fillText(st.stats, 12, 60); }
+  ctx.font = `500 11px ${UI.FONT}`; ctx.fillStyle = "rgba(255,255,255,0.88)";
+  let y = st.stats ? 78 : 62;
+  for (const l of UI.wrap(ctx, st.text || "", w - 24).slice(0, 7)) { ctx.fillText(l, 12, y); y += 14; }
+}
+function drawCount(ctx, w, h, st) {
+  if (st.n == null) return;
+  ctx.fillStyle = "rgba(10,8,20,0.75)"; ctx.beginPath(); ctx.roundRect(0, 0, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = `800 ${h * 0.62}px ${UI.FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(String(st.n), w / 2, h / 2 + 0.5);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+export function createDuelScene(env) {
+  const SPEED = Number(new URLSearchParams(location.search).get("duelspeed")) || 1;
+  const root = new THREE.Group();                    // the mat's centre; its +Z faces you
+  root.visible = false;
+  root.rotation.order = "YXZ";
+  env.scene.add(root);
+  const self = { root, active: false, moving: false, drift: 0, stats: { events: 0 } };
+
+  // --- the mat -------------------------------------------------------------------------------------------------------
+  const matTex = drawMat();
+  const matMesh = new THREE.Mesh(new THREE.PlaneGeometry(MAT.w, MAT.d), new THREE.MeshBasicMaterial({ map: matTex, toneMapped: false }));
+  matMesh.rotation.x = -Math.PI / 2;
+  root.add(matMesh);
+  const matHit = new THREE.Mesh(new THREE.PlaneGeometry(MAT.w, MAT.d), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  matHit.rotation.x = -Math.PI / 2; matHit.position.y = 0.004; matHit.visible = false;
+  matHit.userData = { kind: "duelMat", owner: { mat: true, hoverAt: -9 } };
+  root.add(matHit);
+
+  // --- textures: a made-up face at once, the real scan when it arrives --------------------------------------------------
+  const mask = roundedMask();
+  const faces = new Map();                           // card id -> { img, plain, holo, loaded }
+  function face(id) {
+    let f = faces.get(id);
+    if (f) return f;
+    const def = CARDS[id];
+    f = { id, def, img: drawCardFace(def), plain: null, holo: null, loaded: false, mats: new Set() };
+    faces.set(id, f);
+    env.loadImage(P.cardImageUrl(def.ygo)).then((t) => {
+      f.img = t.image; f.loaded = true;
+      for (const tex of [f.plain, f.holo]) if (tex) { tex.dispose(); tex.image = f.img; tex.needsUpdate = true; }
+      for (const m of f.mats) if (m.uniforms) m.uniforms.texel.value.set(1 / (f.img.width || 813), 1 / (f.img.height || 1185));
+      t.dispose();
+    }).catch(() => { /* stays the made-up face */ });
+    return f;
+  }
+  const plainTex = (f) => (f.plain ||= Object.assign(new THREE.Texture(f.img), { colorSpace: THREE.SRGBColorSpace, needsUpdate: true, anisotropy: 4 }));
+  const holoTex = (f) => (f.holo ||= holoTexture(Object.assign(new THREE.Texture(f.img), { colorSpace: THREE.SRGBColorSpace, needsUpdate: true })));
+  const modeOf = (def) => P.foilMode(def.rarity || "Common");
+  function faceMaterial(f) {
+    const mode = modeOf(f.def);
+    if (mode === 0) return new THREE.MeshBasicMaterial({ map: plainTex(f), alphaMap: mask, alphaTest: 0.5, toneMapped: false });
+    const m = makeHoloMaterial({ mode });
+    m.uniforms.uImage.value = holoTex(f);
+    m.uniforms.texel.value.set(1 / (f.img.width || 400), 1 / (f.img.height || 583));
+    m.depthWrite = true;
+    f.mats.add(m);
+    return m;
+  }
+  let backMat = null;
+  const cardGeo = new THREE.PlaneGeometry(CARD.w, CARD.h);
+  cardGeo.userData.shared = true;
+  const BLUE = new THREE.Color(0x9fd8ff);
+
+  // --- cards ----------------------------------------------------------------------------------------------------------
+  let s = null;                                      // the engine's state
+  const dcs = new Map();                             // uid -> card object
+  function makeDc(c) {
+    const f = face(c.id);
+    const group = new THREE.Group(), inner = new THREE.Group();
+    group.rotation.order = "YXZ";
+    group.add(inner);
+    const front = new THREE.Mesh(cardGeo, faceMaterial(f));
+    front.position.z = 0.0003;
+    const back = new THREE.Mesh(cardGeo, backMat);
+    back.rotation.y = Math.PI; back.position.z = -0.0003;
+    inner.add(front, back);
+    const glow = makeSoftGlow(CARD.w * 1.5, CARD.h * 1.35, 0xffffff);
+    glow.position.z = -0.002; glow.renderOrder = 4;
+    group.add(glow);
+    const dc = { uid: c.uid, id: c.id, def: CARDS[c.id], owner: c.owner, group, inner, front, back, glow, f,
+      v: { loc: "deck", zone: -1, faceUp: false, pos: "atk", ctrl: c.owner },
+      cur: { x: 0, y: 0, z: 0, yaw: 0, pitch: -Math.PI / 2, flip: Math.PI, scale: 1 },
+      tgt: { x: 0, y: 0, z: 0, yaw: 0, pitch: -Math.PI / 2, flip: Math.PI, scale: 1 },
+      off: new THREE.Vector3(), offT: new THREE.Vector3(), hoverAt: -9, hoverK: 0, glowColor: new THREE.Color(0xffffff), glowT: 0, glowK: 0, aim: false };
+    front.userData = { kind: "duelCard", owner: dc };
+    back.userData = { kind: "duelCard", owner: dc };
+    root.add(group);
+    return dc;
+  }
+
+  // The deck and graveyard stacks (one box each, so 80 cards aren't 80 meshes).
+  const piles = {};
+  function makePile(owner, kind) {
+    const g = new THREE.Group();
+    const side = () => new THREE.MeshBasicMaterial({ color: 0x2a1608 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(CARD.w, 1, CARD.h), [side(), side(), kind === "deck" ? new THREE.MeshBasicMaterial({ map: env.getBackTexture(), toneMapped: false }) : side(), side(), side(), side()]);
+    box.geometry.translate(0, 0.5, 0);
+    g.add(box);
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(CARD.w, CARD.h), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    hit.rotation.x = -Math.PI / 2;
+    const count = UI.makePanel(0.032, 0.016, drawCount, { order: 53 });
+    const { x, z } = zoneXZ(owner, kind, 0);
+    g.position.set(x, 0, z);
+    count.position.set(x, 0.02, z + (owner === 0 ? 0.05 : -0.05)); count.rotation.x = -0.9;
+    const p = { owner, kind, group: g, box, hit, count, n: -1, hoverAt: -9 };
+    hit.userData = { kind: "duelPile", owner: p };
+    root.add(g, count);
+    g.add(hit);
+    piles[owner + kind] = p;
+    return p;
+  }
+  function setPile(p, n) {
+    if (p.n === n) return;
+    p.n = n;
+    p.box.visible = n > 0; p.box.scale.y = Math.max(0.0005, n * 0.00045);
+    p.hit.position.y = n * 0.00045 + 0.003;
+    p.count.userData.redraw({ n });
+    p.count.visible = n > 0 || p.kind === "deck";
+  }
+
+  // --- view model + poses ---------------------------------------------------------------------------------------------
+  let view = null;                                   // { deck:[[],[]], hand, gy: arrays of uids }
+  function viewFromEngine() {
+    const v = { deck: [[], []], hand: [[], []], gy: [[], []] };
+    for (const p of [0, 1]) {
+      const pl = s.players[p];
+      v.deck[p] = [...pl.deck]; v.hand[p] = [...pl.hand]; v.gy[p] = [...pl.gy];
+      for (const uid of pl.deck) setV(uid, "deck", -1, false, "atk", p);
+      pl.hand.forEach((uid) => setV(uid, "hand", -1, false, "atk", p));
+      pl.gy.forEach((uid) => setV(uid, "gy", -1, true, "atk", p));
+      pl.mz.forEach((uid, i) => { if (uid != null) { const c = s.cards[uid]; setV(uid, "mz", i, c.faceUp, c.pos, p); } });
+      pl.sz.forEach((uid, i) => { if (uid != null) { const c = s.cards[uid]; setV(uid, "sz", i, c.faceUp, c.pos, p); } });
+    }
+    return v;
+  }
+  function setV(uid, loc, zone, faceUp, pos, ctrl) {
+    const dc = dcs.get(uid);
+    Object.assign(dc.v, { loc, zone, faceUp, pos, ctrl });
+  }
+  /** Moves a card in the view: takes it out of wherever it was, puts it where the event says. */
+  function vMove(uid, loc, zone = -1, { faceUp = null, pos = "atk", ctrl = null } = {}) {
+    const dc = dcs.get(uid);
+    const old = dc.v;
+    for (const list of [view.deck[dc.owner], view.hand[dc.owner], view.gy[dc.owner]]) { const i = list.indexOf(uid); if (i >= 0) list.splice(i, 1); }
+    if (loc === "deck") view.deck[dc.owner].push(uid);
+    if (loc === "hand") view.hand[dc.owner].push(uid);
+    if (loc === "gy") view.gy[dc.owner].push(uid);
+    const up = faceUp != null ? faceUp : (loc === "gy" || loc === "mz" || loc === "sz" ? old.faceUp || loc === "gy" : false);
+    Object.assign(dc.v, { loc, zone, faceUp: loc === "gy" ? true : up, pos, ctrl: ctrl ?? dc.owner });
+  }
+  const own = (dc) => dc.v.ctrl === 0;
+
+  function handPose(p, i, n) {
+    const spacing = Math.min(0.064, 0.5 / Math.max(1, n - 1));
+    const k = n > 1 ? i - (n - 1) / 2 : 0;
+    return p === 0
+      ? { x: k * spacing, y: 0.065 - 0.0012 * k * k, z: 0.395 + 0.0015 * k * k + i * 0.0006, yaw: -k * 0.05, pitch: -HAND_TILT, scale: 1.18 }
+      : { x: -k * spacing, y: 0.06, z: -0.352 - i * 0.0006, yaw: 0, pitch: -HAND_TILT, scale: 0.92 };
+  }
+  function retarget() {
+    for (const dc of dcs.values()) {
+      const v = dc.v, t = dc.tgt;
+      let pose;
+      if (v.loc === "hand") {
+        const list = view.hand[dc.owner];
+        pose = handPose(dc.owner, list.indexOf(dc.uid), list.length);
+        t.flip = dc.owner === 0 ? 0 : Math.PI;
+      } else if (v.loc === "mz" || v.loc === "sz") {
+        const { x, z } = zoneXZ(v.ctrl, v.loc, v.zone);
+        const side = v.ctrl === 0 ? 0 : Math.PI;
+        pose = { x, y: 0.0016, z, yaw: side + (v.pos === "def" ? (v.ctrl === 0 ? Math.PI / 2 : -Math.PI / 2) : 0), pitch: -Math.PI / 2, scale: 1 };
+        t.flip = v.faceUp ? 0 : Math.PI;
+      } else if (v.loc === "gy") {
+        const list = view.gy[dc.owner];
+        const { x, z } = zoneXZ(dc.owner, "gy", 0);
+        pose = { x, y: 0.003 + list.indexOf(dc.uid) * 0.00045, z, yaw: dc.owner === 0 ? 0 : Math.PI, pitch: -Math.PI / 2, scale: 1 };
+        t.flip = 0;
+      } else {                                       // deck
+        const { x, z } = zoneXZ(dc.owner, "deck", 0);
+        pose = { x, y: 0.003 + view.deck[dc.owner].length * 0.00045, z, yaw: dc.owner === 0 ? 0 : Math.PI, pitch: -Math.PI / 2, scale: 1 };
+        t.flip = Math.PI;
+      }
+      Object.assign(t, pose);
+      t.yaw = dc.cur.yaw + wrapPi(t.yaw - dc.cur.yaw);
+    }
+    setPile(piles["0deck"], view.deck[0].length); setPile(piles["1deck"], view.deck[1].length);
+    setPile(piles["0gy"], view.gy[0].length); setPile(piles["1gy"], view.gy[1].length);
+  }
+  function snapAll() {
+    for (const dc of dcs.values()) { Object.assign(dc.cur, dc.tgt); }
+  }
+
+  /** Does the view match the engine's state? If not, fix it (and count it, so tests notice). */
+  function syncCheck() {
+    let bad = 0;
+    const want = viewFromEngineProbe();
+    for (const [uid, dc] of dcs) {
+      const w = want.get(uid), v = dc.v;
+      if (!w || w.loc !== v.loc || (w.loc === "mz" || w.loc === "sz" ? w.zone !== v.zone || w.faceUp !== v.faceUp || (w.loc === "mz" && w.pos !== v.pos) || w.ctrl !== v.ctrl : false)) bad++;
+    }
+    for (const p of [0, 1]) {
+      if (view.hand[p].join() !== s.players[p].hand.join() || view.deck[p].length !== s.players[p].deck.length || view.gy[p].join() !== s.players[p].gy.join()) bad++;
+    }
+    if (bad) { self.drift += bad; console.warn("[duel] view drifted from the engine:", bad); }
+    view = viewFromEngine();
+    retarget();
+  }
+  function viewFromEngineProbe() {
+    const m = new Map();
+    for (const p of [0, 1]) {
+      const pl = s.players[p];
+      pl.deck.forEach((u) => m.set(u, { loc: "deck" })); pl.hand.forEach((u) => m.set(u, { loc: "hand" })); pl.gy.forEach((u) => m.set(u, { loc: "gy" }));
+      pl.mz.forEach((u, i) => { if (u != null) m.set(u, { loc: "mz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
+      pl.sz.forEach((u, i) => { if (u != null) m.set(u, { loc: "sz", zone: i, faceUp: s.cards[u].faceUp, pos: s.cards[u].pos, ctrl: p }); });
+    }
+    return m;
+  }
+
+  // --- panels ---------------------------------------------------------------------------------------------------------
+  const lpMine = UI.makePanel(0.15, 0.07, drawLP, { order: 53 }), lpOpp = UI.makePanel(0.15, 0.07, drawLP, { order: 53 });
+  lpMine.position.set(-0.264, 0.012, 0.105); lpMine.rotation.x = -1.25;
+  lpOpp.position.set(0.264, 0.012, -0.105); lpOpp.rotation.x = -1.25;
+  const lp = [{ mesh: lpMine, shown: 8000, target: 8000, max: 8000, name: "You", color: UI.THEME.gold }, { mesh: lpOpp, shown: 8000, target: 8000, max: 8000, name: "Opponent", color: UI.THEME.pink }];
+  const status = UI.makePanel(0.3, 0.05, drawStatus, { order: 53 });
+  status.position.set(0, 0.02, -0.305); status.rotation.x = -1.1;
+  const prompt = UI.makePanel(0.5, 0.056, UI.drawHint, { order: 53 });
+  prompt.position.set(0, 0.03, 0.5); prompt.rotation.x = -1.15;
+  const banner = UI.makePanel(0.5, 0.075, UI.drawBanner, { order: 58 });
+  banner.position.set(0, 0.2, 0.02); banner.rotation.x = -0.55; banner.visible = false;
+  root.add(lpMine, lpOpp, status, prompt, banner);
+  let bannerT = 0;
+  function showBanner(text, color, dur = 1.1) { banner.userData.redraw({ text, color }); banner.visible = true; bannerT = dur; banner.material.opacity = 0; }
+  let promptKey = "";
+  function setPrompt(main, sub = "") {
+    const k = main + "|" + sub;
+    if (k !== promptKey) { promptKey = k; prompt.userData.redraw({ main, sub }); }
+  }
+  function redrawLP(i) { const l = lp[i]; l.mesh.userData.redraw({ name: l.name, lp: l.shown, max: l.max, color: l.color, active: s && s.turnPlayer === i }); }
+  function setStatus() {
+    if (!s) return;
+    status.userData.redraw({ phase: s.phase, turn: s.turn, mine: s.turnPlayer === 0 });
+    redrawLP(0); redrawLP(1);
+  }
+
+  // the inspector (left of the mat): a big card in the foil shader, and its text
+  const inspect = new THREE.Group();
+  inspect.position.set(-0.5, 0.075, -0.1); inspect.rotation.set(-0.75, 0.42, 0, "YXZ");
+  const inspMat = makeHoloMaterial({ mode: 0 }); inspMat.depthWrite = true;
+  const inspCard = new THREE.Mesh(new THREE.PlaneGeometry(BIG.w, BIG.h), inspMat);
+  inspCard.position.set(0, 0.1, 0);
+  const inspBack = new THREE.Mesh(new THREE.PlaneGeometry(BIG.w, BIG.h), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  inspBack.position.copy(inspCard.position); inspBack.visible = false;
+  const inspText = UI.makePanel(0.2, 0.125, drawInspect, { order: 53 });
+  inspText.position.set(0, -0.052, 0.002);
+  inspect.add(inspCard, inspBack, inspText);
+  root.add(inspect);
+  let inspUid = null;
+  function inspectCard(uid) {
+    const dc = dcs.get(uid);
+    if (!dc) return;
+    inspUid = uid;
+    const def = dc.def, known = dc.v.faceUp || dc.owner === 0 || dc.v.loc === "gy";
+    if (!known) {
+      inspCard.visible = false; inspBack.visible = true; inspBack.material.map = backMat.map; inspBack.material.needsUpdate = true;
+      inspText.userData.redraw({ name: "Face-down card", line: dc.v.loc === "hand" ? "In the opponent's hand" : "Set", text: "" });
+      return;
+    }
+    inspBack.visible = false; inspCard.visible = true;
+    const f = dc.f;
+    inspMat.uniforms.uImage.value = holoTex(f);
+    inspMat.uniforms.texel.value.set(1 / (f.img.width || 400), 1 / (f.img.height || 583));
+    inspMat.uniforms.mode.value = modeOf(def);
+    f.mats.add(inspMat);
+    const line = def.kind === "monster" ? `${def.attr} · ${def.type} · Level ${def.level}` : `${def.kind === "spell" ? (def.sub === "quick" ? "Quick-Play Spell" : "Spell") : "Trap"} · ${def.rarity}`;
+    inspText.userData.redraw({ name: def.name, line, stats: def.kind === "monster" ? `ATK ${def.atk}   DEF ${def.def}` : "", text: def.kind === "monster" ? def.desc || "A Normal Monster." : def.text });
+    if (def.kind === "monster" && !def.desc) fetchDesc(def, uid);
+  }
+  const descCache = new Map();
+  function fetchDesc(def, uid) {                       // the real flavour text, from YGOPRODeck
+    if (descCache.has(def.id)) return;
+    descCache.set(def.id, null);
+    fetch(`https://db.ygoprodeck.com/api/v7/cardinfo.php?id=${def.ygo}`).then((r) => r.json()).then((j) => {
+      const d = j.data?.[0]?.desc; if (!d) return;
+      def.desc = d;
+      if (inspUid === uid) inspText.userData.redraw({ name: def.name, line: `${def.attr} · ${def.type} · Level ${def.level}`, stats: `ATK ${def.atk}   DEF ${def.def}`, text: d });
+    }).catch(() => {});
+  }
+
+  // the showcase: a big card that appears when something is activated
+  const showcase = new THREE.Mesh(new THREE.PlaneGeometry(BIG.w * 1.25, BIG.h * 1.25), makeHoloMaterial({ mode: 0 }));
+  showcase.material.depthWrite = true; showcase.position.set(0, 0.17, 0.0); showcase.rotation.x = -0.6; showcase.visible = false; showcase.renderOrder = 57;
+  root.add(showcase);
+  let showcaseT = 0;
+  function showShowcase(dc, dur = 1.0) {
+    const f = dc.f, m = showcase.material;
+    m.uniforms.uImage.value = holoTex(f); m.uniforms.mode.value = modeOf(dc.def);
+    m.uniforms.texel.value.set(1 / (f.img.width || 400), 1 / (f.img.height || 583));
+    f.mats.add(m);
+    showcase.visible = true; showcaseT = dur; showcase.scale.setScalar(0.4); showcase.material.opacity = 0;
+  }
+
+  // --- the command bar (right of the mat) ----------------------------------------------------------------------------
+  const bar = new THREE.Group();
+  bar.position.set(0.505, 0.03, 0.2); bar.rotation.set(-1.15, -0.32, 0, "YXZ");
+  root.add(bar);
+  const btns = [];
+  for (let i = 0; i < 9; i++) {
+    const b = UI.makeButton({ w: 0.17, h: 0.042, draw: UI.drawPill, state: { text: "", tone: "glass" }, onPress: () => {} });
+    b.group.position.set(0, i * 0.048, 0); b.show(false);
+    bar.add(b.group); btns.push(b);
+  }
+  function setButtons(items) {
+    btns.forEach((b, i) => {
+      const it = items[i];
+      if (!it) { b.show(false); return; }
+      if (b.st.text !== it.text || b.st.tone !== (it.tone || "glass") || b.st.icon !== it.icon) b.set({ text: it.text, tone: it.tone || "glass", icon: it.icon });
+      b.onPress = () => it.run();
+      b.show(true);
+    });
+  }
+
+  // --- always-there buttons (left of the mat): move the mat, sound, exit -------------------------------------------------
+  const sys = new THREE.Group();
+  sys.position.set(-0.5, 0.03, 0.27); sys.rotation.set(-1.15, 0.32, 0, "YXZ");
+  root.add(sys);
+  let exitArmed = 0;
+  const sysBtns = {
+    move: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Move mat", icon: "recenter", tone: "glass" }, onPress: () => self.beginMove() }),
+    sound: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Sound", icon: "sound", tone: "glass" }, onPress: () => env.toggleSound() }),
+    exit: UI.makeButton({ w: 0.15, h: 0.04, draw: UI.drawPill, state: { text: "Exit", icon: "exit", tone: "glass" }, onPress: () => {
+      if (env.now() < exitArmed) { exitArmed = 0; env.leave(); } else { exitArmed = env.now() + 3.5; env.sound.ui("warn"); } } }),
+  };
+  Object.values(sysBtns).forEach((b, i) => { b.group.position.set(0, i * 0.046, 0); sys.add(b.group); });
+
+  // --- effects ----------------------------------------------------------------------------------------------------------
+  const fxList = [];
+  const sprites = [];
+  function flash(pos, color = 0xffe6a0, size = 0.16, dur = 0.45) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: UI.glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    m.position.copy(pos); m.scale.setScalar(size * 0.4); m.renderOrder = 60;
+    root.add(m); fxList.push({ m, age: 0, dur, size, kind: "flash" });
+  }
+  function burst(pos, { count = 40, speed = 0.35, color = 0xffd970, life = 0.9, size = 0.01, gravity = 0.4 } = {}) {
+    const arr = new Float32Array(count * 3), vel = [];
+    for (let i = 0; i < count; i++) {
+      arr.set([pos.x, pos.y, pos.z], i * 3);
+      const a = Math.random() * 6.283, e = Math.random() * 1.2, sp = speed * (0.3 + Math.random());
+      vel.push(new THREE.Vector3(Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 0.12, Math.sin(a) * Math.cos(e) * sp));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size, map: UI.glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    pts.frustumCulled = false; pts.renderOrder = 60;
+    root.add(pts); fxList.push({ m: pts, vel, arr, age: 0, dur: life, gravity, kind: "burst" });
+  }
+  function popup(text, pos, color) {                  // a floating number
+    const m = UI.makePanel(0.1, 0.04, UI.drawBanner, { order: 59 });
+    m.userData.redraw({ text, color });
+    m.position.copy(pos); m.rotation.x = -0.6;
+    root.add(m); fxList.push({ m, age: 0, dur: 1.3, kind: "pop", y0: pos.y });
+  }
+  function updateFx(dt) {
+    for (let i = fxList.length - 1; i >= 0; i--) {
+      const e = fxList[i];
+      e.age += dt;
+      const k = clamp01(e.age / e.dur);
+      if (e.kind === "flash") { e.m.scale.setScalar(e.size * (0.4 + 0.9 * k)); e.m.material.opacity = (1 - k) * (1 - k); }
+      else if (e.kind === "burst") {
+        e.vel.forEach((v, j) => { v.y -= e.gravity * dt; e.arr[j * 3] += v.x * dt; e.arr[j * 3 + 1] += v.y * dt; e.arr[j * 3 + 2] += v.z * dt; });
+        e.m.geometry.attributes.position.needsUpdate = true; e.m.material.opacity = 1 - k;
+      } else { e.m.position.y = e.y0 + 0.05 * k; e.m.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; }
+      if (k >= 1) { root.remove(e.m); UI.disposeTree(e.m); e.m.material?.dispose?.(); fxList.splice(i, 1); }
+    }
+  }
+
+  // --- time: sleep() resolves on the scene's clock (so a slow frame rate slows the duel, not skips it) ------------------
+  const sleepers = [];
+  const sleep = (sec) => new Promise((res) => sleepers.push({ t: sec / SPEED, res }));
+  let runToken = 0;
+
+  // --- positions of things in the world, for effects --------------------------------------------------------------------
+  const poseOfV = (dc) => new THREE.Vector3(dc.tgt.x, dc.tgt.y + 0.012, dc.tgt.z);
+  const cardPos = (dc) => new THREE.Vector3(dc.cur.x, dc.cur.y + 0.012, dc.cur.z);
+  const zonePos = (owner, kind, i) => { const { x, z } = zoneXZ(owner, kind, i); return new THREE.Vector3(x, 0.012, z); };
+  const sfx = (name, vol = 0.8, rate = 1) => env.sound.play(name, vol, rate);
+
+  // --- playing the engine's events --------------------------------------------------------------------------------------
+  const nm = (uid) => CARDS[s.cards[uid].id].name;
+  async function playEvents(events, token) {
+    for (const ev of events) {
+      self.stats.events++;
+      await playEvent(ev);
+      if (token !== runToken) return;
+    }
+    for (const dc of dcs.values()) { dc.offT.set(0, 0, 0); dc.aim = false; }
+    syncCheck();
+    setStatus();
+  }
+  async function playEvent(ev) {
+    switch (ev.t) {
+      case "turn":
+        setStatus();
+        showBanner(ev.p === 0 ? "YOUR TURN" : "OPPONENT'S TURN", ev.p === 0 ? UI.THEME.gold : UI.THEME.pink, 1.1);
+        sfx("twinkle", 0.35, ev.p === 0 ? 1.2 : 0.9);
+        await sleep(0.85); break;
+      case "phase":
+        if (s) { status.userData.redraw({ phase: ev.phase, turn: s.turn, mine: ev.p === 0 }); }
+        if (ev.phase === "battle") { showBanner("BATTLE PHASE", UI.THEME.red, 0.9); await sleep(0.55); } else await sleep(0.04);
+        break;
+      case "draw": {
+        vMove(ev.uid, "hand", -1, { faceUp: false }); retarget();
+        env.sound.ui("hover", 0.5);
+        await sleep(0.2); break;
+      }
+      case "summon": {
+        for (const t of ev.tributes || []) { /* tributes already left via toGy */ }
+        vMove(ev.uid, "mz", ev.zone, { faceUp: true, pos: ev.pos, ctrl: ev.p }); retarget();
+        sfx("flip", 0.6, 0.8);
+        await sleep(0.28);
+        const dc = dcs.get(ev.uid), pos = zonePos(ev.p, "mz", ev.zone);
+        flash(pos, 0xffe6a0, 0.17, 0.5);
+        if (dc.def.atk >= 2000) { burst(pos, { count: 36, color: 0xffd970 }); env.pulse(0.3, 30); }
+        await sleep(0.3); break;
+      }
+      case "set":
+        vMove(ev.uid, "mz", ev.zone, { faceUp: false, pos: "def", ctrl: ev.p }); retarget();
+        sfx("flip", 0.5, 1.1); await sleep(0.5); break;
+      case "setST":
+        vMove(ev.uid, "sz", ev.zone, { faceUp: false, ctrl: ev.p }); retarget();
+        sfx("flip", 0.5, 1.2); await sleep(0.45); break;
+      case "flip": {
+        const dc = dcs.get(ev.uid);
+        Object.assign(dc.v, { faceUp: true, pos: ev.kind === "flipSummon" ? "atk" : dc.v.pos }); retarget();
+        sfx("flip", 0.7); flash(cardPos(dc), 0xaad8ff, 0.14, 0.4);
+        await sleep(0.45); break;
+      }
+      case "changePos": {
+        const dc = dcs.get(ev.uid); dc.v.pos = ev.pos; retarget(); sfx("flip", 0.4, 1.3); await sleep(0.4); break;
+      }
+      case "activate": {
+        const dc = dcs.get(ev.uid);
+        if (dc.v.loc === "hand") vMove(ev.uid, "sz", ev.zone, { faceUp: true, ctrl: ev.p }); else Object.assign(dc.v, { faceUp: true });
+        retarget();
+        sfx("shimmer", 0.5, 1.2);
+        showShowcase(dc, 1.05);
+        flash(cardPos(dc), 0xc8a8ff, 0.2, 0.7);
+        say(`${ev.p === 0 ? "You activate" : "Opponent activates"} ${dc.def.name}`);
+        await sleep(1.0); break;
+      }
+      case "resolve": {
+        const dc = dcs.get(ev.uid);
+        flash(cardPos(dc), 0xffffff, 0.22, 0.5); sfx("twinkle", 0.35, 1.1);
+        await sleep(0.3); break;
+      }
+      case "attack": {
+        const a = dcs.get(ev.uid);
+        const t = ev.target != null ? cardPos(dcs.get(ev.target)) : zonePos(1 - a.v.ctrl, "mz", 2).setZ(a.v.ctrl === 0 ? -0.12 : 0.12);
+        a.aim = true; a.glowColor.set(0xff6070); a.glowT = 1;
+        a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.12); a.offT.y += 0.03;
+        say(`${nm(ev.uid)} attacks ${ev.target != null ? nm(ev.target) : "directly"}`);
+        sfx("whoosh", 0.5, 1.1); env.pulse(0.2, 25);
+        await sleep(0.55); break;
+      }
+      case "battle": case "directAttack": {
+        const a = dcs.get(ev.uid ?? ev.attacker), tuid = ev.target;
+        const t = tuid != null ? cardPos(dcs.get(tuid)) : zonePos(1 - a.v.ctrl, "mz", 2).setZ(a.v.ctrl === 0 ? -0.1 : 0.1);
+        a.offT.copy(t).sub(cardPos(a)).multiplyScalar(0.85); a.offT.y += 0.02;
+        sfx("whoosh", 0.7, 1.4);
+        await sleep(0.2);
+        flash(t, 0xff9060, 0.22, 0.5); burst(t, { count: 30, color: 0xffa070, speed: 0.3 }); sfx("rip", 0.45, 1.6); env.pulse(0.6, 60);
+        await sleep(0.12);
+        a.offT.set(0, 0, 0); a.aim = false; a.glowT = 0;
+        await sleep(0.15); break;
+      }
+      case "attackNegated": {
+        const a = dcs.get(ev.uid); a.offT.set(0, 0, 0); a.aim = false; a.glowT = 0; sfx("shimmer", 0.4, 0.7);
+        say("The attack was negated"); await sleep(0.4); break;
+      }
+      case "toGy": {
+        const dc = dcs.get(ev.uid);
+        if (ev.reason === "battle" || ev.reason === "destroy") {
+          const at = cardPos(dc);
+          flash(at, 0xff7040, 0.2, 0.55); burst(at, { count: 36, color: 0xff9050 }); sfx("rip", 0.5, 1.2);
+          if (dc.v.faceUp === false) { dc.v.faceUp = true; retarget(); await sleep(0.2); }
+          await sleep(0.2);
+        }
+        vMove(ev.uid, "gy"); retarget();
+        await sleep(ev.reason === "tribute" ? 0.3 : 0.4); break;
+      }
+      case "damage": case "heal": {
+        const i = ev.p, l = lp[i];
+        l.target = ev.lp;
+        const at = new THREE.Vector3(i === 0 ? -0.264 : 0.264, 0.06, i === 0 ? 0.105 : -0.105);
+        popup((ev.t === "damage" ? "-" : "+") + ev.amount, at, ev.t === "damage" ? UI.THEME.red : UI.THEME.mint);
+        if (ev.t === "damage") { sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("warn", 0.6); } else sfx("twinkle", 0.5, 1.3);
+        await sleep(0.7); break;
+      }
+      case "win": break;
+    }
+  }
+  function say(text) { if (!self.humanTurnPrompt) setPrompt(text); }
+
+  // --- the human's decisions ---------------------------------------------------------------------------------------------
+  let awaiting = false, resolveHuman = null;
+  const ui = { sel: null, mode: null, legal: [], viewer: null, moveMat: false };
+  function submit(a) {
+    if (!awaiting || !resolveHuman) return;
+    const r = resolveHuman; resolveHuman = null; awaiting = false;
+    ui.sel = null; ui.mode = null; closeViewer(); refreshUI();
+    r(a);
+  }
+  const optionsOf = (mode) => (mode ? mode.options : []);
+
+  function itemsFor() {
+    const items = [];
+    const m = ui.mode, L = ui.legal;
+    const cancel = { text: "Cancel", tone: "glass", icon: "back", run: () => { ui.mode = null; ui.sel = null; closeViewer(); refreshUI(); } };
+    if (ui.moveMat) {
+      return [{ text: "Done", tone: "primary", run: () => { ui.moveMat = false; matHit.visible = false; refreshUI(); } },
+        { text: "Face me", run: () => faceHead() }, { text: "Higher", run: () => { root.position.y += 0.03; } }, { text: "Lower", run: () => { root.position.y -= 0.03; } }];
+    }
+    if (m && m.kind === "tribute") {
+      return [{ text: `Tribute ${m.chosen.length}/${m.need}: tap your monsters`, tone: "glass", run: () => {} }, cancel];
+    }
+    if (m && m.kind === "target") return [{ text: "Choose a target", run: () => {} }, cancel];
+    if (m && m.kind === "attack") {
+      const direct = L.find((a) => a.type === "attack" && a.uid === m.uid && a.target === null);
+      return [...(direct ? [{ text: "Direct attack", tone: "primary", run: () => submit(direct) }] : []), cancel];
+    }
+    if (s.discarding) return [];
+    const uid = ui.sel;
+    if (uid != null) {
+      const own = L.filter((a) => a.uid === uid);
+      const group = (type) => own.filter((a) => a.type === type);
+      const pickVariant = (vs, mode) => {
+        const need = vs[0].tributes ? vs[0].tributes.length : 0;
+        if (vs.length === 1) { submit(vs[0]); return; }
+        if (vs[0].target != null) { ui.mode = { kind: "target", uid, variants: vs, options: vs.map((v) => v.target) }; refreshUI(); return; }
+        if (need > 0) { ui.mode = { kind: "tribute", uid, variants: vs, need, chosen: [], options: [...new Set(vs.flatMap((v) => v.tributes))] }; refreshUI(); return; }
+        submit(vs[0]);
+      };
+      const def = dcs.get(uid).def;
+      if (group("summon").length) items.push({ text: "Summon", tone: "primary", run: () => pickVariant(group("summon")) });
+      if (group("set").length) items.push({ text: "Set", run: () => pickVariant(group("set")) });
+      if (group("setST").length) items.push({ text: "Set", run: () => submit(group("setST")[0]) });
+      if (group("activate").length) items.push({ text: "Activate", tone: "primary", run: () => pickVariant(group("activate")) });
+      if (group("flipSummon").length) items.push({ text: "Flip Summon", tone: "primary", run: () => submit(group("flipSummon")[0]) });
+      if (group("changePos").length) { const pos = dcs.get(uid).v.pos; items.push({ text: pos === "atk" ? "Defense Position" : "Attack Position", run: () => submit(group("changePos")[0]) }); }
+      const atks = group("attack");
+      if (atks.length) items.push({ text: "Attack", tone: "primary", run: () => { ui.mode = { kind: "attack", uid, options: atks.map((a) => a.target).filter((t) => t != null) }; refreshUI(); } });
+      if (def && items.length === 0) items.push({ text: "No moves for this card", run: () => {} });
+    }
+    if (s.prio) items.push({ text: "Pass", tone: "glass", run: () => submit({ type: "pass" }) });
+    for (const a of L) {
+      if (a.type === "toBattle") items.push({ text: "Battle Phase", tone: "glass", icon: "right", run: () => submit(a) });
+      else if (a.type === "toMain2") items.push({ text: "Main Phase 2", tone: "glass", icon: "right", run: () => submit(a) });
+      else if (a.type === "endTurn") items.push({ text: "End Turn", tone: "primary", run: () => submit(a) });
+    }
+    if (uid != null) items.push(cancel);
+    return items;
+  }
+
+  function describePrompt() {
+    if (s.winner != null) return ["", ""];
+    if (ui.moveMat) return ["Drag the mat to your table", "Pinch the mat and move it · or use the buttons"];
+    const m = ui.mode;
+    if (m && m.kind === "tribute") return [`Choose ${m.need - m.chosen.length} monster${m.need - m.chosen.length === 1 ? "" : "s"} to Tribute`, "Tap your monsters on the field"];
+    if (m && m.kind === "target") return ["Choose a target", "Tap a highlighted card"];
+    if (m && m.kind === "attack") return ["Choose what to attack", "Tap a highlighted monster"];
+    if (s.discarding) return ["Hand limit: discard a card", `You hold ${s.players[0].hand.length}, the limit is 8`];
+    if (s.prio) {
+      const top = s.chain[s.chain.length - 1], tr = s.prio.trigger;
+      if (top) return [`${nm(top.uid)} was activated`, "Respond with a Trap or Quick-Play, or pass"];
+      if (tr?.kind === "attackDeclared") return [`${nm(tr.attacker)} attacks${tr.target != null ? " " + nm(tr.target) : " you directly"}`, "Respond with a Trap, or pass"];
+      if (tr?.kind === "summoned") return [`${nm(tr.uid)} was summoned`, "Respond with a Trap, or pass"];
+      return ["Respond?", "Tap a card to activate it, or pass"];
+    }
+    const ph = s.phase === "main1" ? "Main Phase 1" : s.phase === "main2" ? "Main Phase 2" : s.phase === "battle" ? "Battle Phase" : s.phase;
+    return [`Your turn · ${ph}`, ui.sel != null ? "Pick what to do with it" : s.phase === "battle" ? "Tap a monster to attack" : "Tap a card in your hand or on your field"];
+  }
+
+  function refreshUI() {
+    if (!s) return;
+    ui.legal = awaiting ? legalActions(s) : [];
+    if (ui.sel != null && !ui.legal.some((a) => a.uid === ui.sel) && !ui.mode) ui.sel = null;
+    const items = awaiting || ui.moveMat ? itemsFor() : [];
+    setButtons(items);
+    if (awaiting || ui.moveMat) { self.humanTurnPrompt = true; const [a, b] = describePrompt(); setPrompt(a, b); } else self.humanTurnPrompt = false;
+  }
+
+  // what a card should glow like right now
+  function glowFor(dc) {
+    const o = dc.uid;
+    if (ui.mode?.kind === "tribute") return ui.mode.chosen.includes(o) ? [0xffd970, 1] : ui.mode.options.includes(o) ? [0x78c8ff, 0.8] : [0, 0];
+    if (ui.mode?.kind === "target") return ui.mode.options.includes(o) ? [0xff9ad0, 0.9] : [0, 0];
+    if (ui.mode?.kind === "attack") return ui.mode.uid === o ? [0xffd970, 1] : ui.mode.options.includes(o) ? [0xff6070, 0.95] : [0, 0];
+    if (!awaiting) return dc.aim ? [0xff6070, 0.9] : [0, 0];
+    if (ui.sel === o) return [0xffd970, 1];
+    if (s.discarding) return dc.v.loc === "hand" && dc.owner === 0 ? [0xff9a60, 0.6] : [0, 0];
+    return ui.legal.some((a) => a.uid === o) ? [0x78e0ff, 0.45] : [0, 0];
+  }
+
+  function onCardPress(dc) {
+    inspectCard(dc.uid);
+    env.sound.ui("click", 0.5);
+    if (!awaiting) return;
+    const m = ui.mode;
+    if (m?.kind === "tribute") {
+      if (!m.options.includes(dc.uid)) return;
+      const i = m.chosen.indexOf(dc.uid);
+      if (i >= 0) m.chosen.splice(i, 1); else m.chosen.push(dc.uid);
+      if (m.chosen.length === m.need) {
+        const want = [...m.chosen].sort().join();
+        const v = m.variants.find((x) => [...x.tributes].sort().join() === want);
+        if (v) { submit(v); return; }
+        m.chosen.pop();                              // (not a combination the engine allows)
+      }
+      refreshUI(); return;
+    }
+    if (m?.kind === "target") { if (m.options.includes(dc.uid)) submit(m.variants.find((v) => v.target === dc.uid)); return; }
+    if (m?.kind === "attack") {
+      if (m.options.includes(dc.uid)) { submit(ui.legal.find((a) => a.type === "attack" && a.uid === m.uid && a.target === dc.uid)); return; }
+    }
+    if (s.discarding) { const a = ui.legal.find((x) => x.uid === dc.uid); if (a) submit(a); return; }
+    if (ui.legal.some((a) => a.uid === dc.uid)) {
+      ui.sel = dc.uid; ui.mode = null;
+      // a monster that can attack goes straight to choosing its target
+      const atks = ui.legal.filter((a) => a.type === "attack" && a.uid === dc.uid);
+      const others = ui.legal.filter((a) => a.uid === dc.uid && a.type !== "attack");
+      if (atks.length && !others.length) ui.mode = { kind: "attack", uid: dc.uid, options: atks.map((a) => a.target).filter((t) => t != null) };
+    } else { ui.sel = null; ui.mode = null; }
+    refreshUI();
+  }
+
+  // The graveyard viewer: a floating grid of the cards in one graveyard.
+  const viewer = new THREE.Group();
+  viewer.position.set(0, 0.18, 0.04); viewer.rotation.x = -0.65; viewer.visible = false;
+  root.add(viewer);
+  const viewerCards = [];
+  function closeViewer() {
+    while (viewerCards.length) { const c = viewerCards.pop(); viewer.remove(c.mesh); c.mesh.material.dispose(); }
+    viewer.visible = false; ui.viewer = null;
+  }
+  function openViewer(player, page = 0) {
+    closeViewer();
+    const uids = [...view.gy[player]].reverse();
+    if (!uids.length) { setPrompt("The Graveyard is empty"); return; }
+    ui.viewer = { player, page };
+    viewer.visible = true;
+    const per = 12, cols = 6, start = page * per;
+    uids.slice(start, start + per).forEach((uid, i) => {
+      const dc = dcs.get(uid);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(CARD.w * 1.1, CARD.h * 1.1), new THREE.MeshBasicMaterial({ map: plainTex(dc.f), alphaMap: mask, alphaTest: 0.5, toneMapped: false }));
+      mesh.position.set((i % cols - (cols - 1) / 2) * 0.072, -Math.floor(i / cols) * 0.1 + 0.05, 0);
+      const owner = { uid, hoverAt: -9, viewer: true };
+      mesh.userData = { kind: "duelView", owner };
+      viewer.add(mesh); viewerCards.push({ mesh, owner });
+    });
+    setPrompt(`${player === 0 ? "Your" : "Opponent's"} Graveyard · ${uids.length} card${uids.length === 1 ? "" : "s"}`, uids.length > per ? "Tap a card to read it" : "Tap a card to read it · tap the pile again to close");
+  }
+  function onViewerPress(owner) {
+    inspectCard(owner.uid);
+    const m = ui.mode;
+    if (awaiting && m?.kind === "target" && m.options.includes(owner.uid)) submit(m.variants.find((v) => v.target === owner.uid));
+  }
+  function onPilePress(p) {
+    if (p.kind === "gy") { if (ui.viewer && ui.viewer.player === p.owner) closeViewer(); else openViewer(p.owner); }
+    else setPrompt(p.owner === 0 ? `Your Deck: ${view.deck[0].length} cards` : `Opponent's Deck: ${view.deck[1].length} cards`);
+  }
+
+  // --- moving the mat -------------------------------------------------------------------------------------------------------
+  let drag = null;
+  const _o = new THREE.Vector3(), _d = new THREE.Vector3();
+  function pointerPoint(p) {
+    if (p.kind === "hand") { p.obj.updateWorldMatrix(true, false); return new THREE.Vector3().setFromMatrixPosition(p.obj.matrixWorld); }
+    p.obj.updateWorldMatrix(true, false);
+    _o.setFromMatrixPosition(p.obj.matrixWorld); _d.set(0, 0, -1).transformDirection(p.obj.matrixWorld);
+    if (Math.abs(_d.y) < 0.02) return null;
+    const t = (root.position.y - _o.y) / _d.y;
+    return t > 0 ? _o.clone().addScaledVector(_d, t) : null;
+  }
+  function faceHead() {
+    root.rotation.set(0, Math.atan2(env.head.x - root.position.x, env.head.z - root.position.z), 0);
+  }
+  function placeInFront() {
+    if (!env.isXR()) { root.position.set(0, 0.8, -0.62); root.rotation.set(0, 0, 0); return; }
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(env.headQuat); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    root.position.copy(env.head).addScaledVector(fwd, 0.52); root.position.y = env.head.y - 0.5;
+    root.rotation.set(0, Math.atan2(-fwd.x, -fwd.z) + Math.PI, 0);
+    faceHead();
+  }
+
+  // --- the game loop ------------------------------------------------------------------------------------------------------------
+  let opts = {};
+  async function humanAction() {
+    if (opts.auto) { await sleep(0.1); return chooseAction(s); }
+    awaiting = true; refreshUI();
+    return new Promise((res) => { resolveHuman = res; });
+  }
+  async function step(a, token) {
+    const r = apply(s, a);
+    if (r.error) { console.error("[duel]", r.error); return false; }
+    await playEvents(r.events, token);
+    return true;
+  }
+  async function run(token) {
+    await playEvents(s.events.splice(0), token);
+    while (token === runToken && s.winner == null) {
+      let a;
+      if (s.waiting === 1) {
+        self.humanTurnPrompt = false;
+        setPrompt(s.prio ? "Opponent is deciding…" : "Opponent's turn", "");
+        await sleep(opts.auto ? 0.1 : 0.55);
+        if (token !== runToken) return;
+        a = chooseAction(s);
+      } else a = await humanAction();
+      if (token !== runToken) return;
+      if (!(await step(a, token))) { await sleep(0.1); }
+    }
+    if (token !== runToken) return;
+    await finish();
+  }
+  async function finish() {
+    const mine = s.winner === 0, draw = s.winner === -1;
+    awaiting = false; self.humanTurnPrompt = true;
+    showBanner(draw ? "DRAW" : mine ? "VICTORY" : "DEFEAT", draw ? UI.THEME.blue : mine ? UI.THEME.gold : UI.THEME.red, 99);
+    if (mine) { burst(new THREE.Vector3(0, 0.1, 0), { count: 120, speed: 0.6, color: 0xffd970, life: 2 }); sfx("reveal_big", 0.8); env.sound.ui("pick"); }
+    else sfx("shimmer", 0.5, 0.6);
+    setPrompt(draw ? "It's a draw" : mine ? "You won the duel!" : "You lost the duel", s.winReason === "deckout" ? "A deck ran out of cards" : "");
+    setButtons([{ text: "Rematch", tone: "primary", icon: "right", run: () => self.start({ ...opts, seed: undefined, first: 1 - s.first }) },
+      { text: "Back to menu", run: () => env.leave() }]);
+    self.over = true;
+  }
+
+  self.targets = () => {
+    if (!self.active) return [];
+    const out = [];
+    for (const b of [...btns, ...Object.values(sysBtns)]) if (b.interactive()) out.push(b.face);
+    if (ui.moveMat) { out.push(matHit); return out; }
+    for (const c of viewerCards) out.push(c.mesh);
+    for (const dc of dcs.values()) if (dc.group.visible) out.push(dc.front, dc.back);
+    for (const p of Object.values(piles)) if (p.n > 0) out.push(p.hit);
+    return out;
+  };
+  self.onDown = (hit, p) => {
+    const { kind, owner } = hit.object.userData;
+    if (kind === "duelCard") onCardPress(owner);
+    else if (kind === "duelView") onViewerPress(owner);
+    else if (kind === "duelPile") onPilePress(owner);
+    else if (kind === "duelMat") {
+      const pt = pointerPoint(p);
+      if (pt) drag = { p, off: root.position.clone().sub(pt), keepY: p.kind !== "hand" };
+    }
+  };
+  self.onUp = (p) => { if (drag && drag.p === p) drag = null; };
+  self.beginMove = () => { ui.moveMat = true; ui.sel = null; ui.mode = null; closeViewer(); matHit.visible = true; refreshUI(); };
+
+  // --- start / stop -------------------------------------------------------------------------------------------------------------
+  self.start = (o = {}) => {
+    self.stop(true);
+    opts = o;
+    if (!backMat) backMat = new THREE.MeshBasicMaterial({ map: env.getBackTexture(), alphaMap: mask, alphaTest: 0.5, toneMapped: false });
+    const first = o.first ?? (Math.random() < 0.5 ? 0 : 1);
+    s = createDuel({ decks: [o.deckCards[0], o.deckCards[1]], seed: o.seed ?? (Math.random() * 1e9) | 0, first });
+    self.state = s;
+    for (const c of Object.values(s.cards)) { const dc = makeDc(c); dcs.set(c.uid, dc); }
+    for (const [i, kind] of [[0, "deck"], [0, "gy"], [1, "deck"], [1, "gy"]]) makePile(i, kind);
+    view = viewFromEngine();
+    // everything starts in the decks: the first draws deal the hands
+    for (const p of [0, 1]) { view.hand[p] = []; view.deck[p] = [...s.players[p].deck, ...s.players[p].hand]; for (const u of view.deck[p]) Object.assign(dcs.get(u).v, { loc: "deck" }); }
+    retarget(); snapAll();
+    lp.forEach((l, i) => { l.shown = l.target = l.max = s.players[i].lp; });
+    lp[0].name = "You"; lp[1].name = "Opponent";
+    redrawLP(0); redrawLP(1);
+    root.visible = true; self.active = true; self.over = false;
+    placeInFront();
+    inspUid = null;
+    inspCard.visible = false; inspBack.visible = true; inspBack.material.map = backMat.map;
+    inspText.userData.redraw({ name: "Tap any card", line: "to read it here", text: "" });
+    ui.sel = null; ui.mode = null; ui.moveMat = false;
+    setPrompt("Shuffling up…");
+    const token = ++runToken;
+    run(token).catch((e) => { console.error("[duel] stopped:", e); self.error = e; });
+    return s;
+  };
+  self.stop = (keepActive = false) => {
+    runToken++;                                       // abandons the running loop
+    resolveHuman = null; awaiting = false; drag = null;
+    sleepers.splice(0).forEach((x) => x.res());
+    closeViewer();
+    for (const e of fxList.splice(0)) { root.remove(e.m); UI.disposeTree(e.m); }
+    for (const dc of dcs.values()) { root.remove(dc.group); dc.front.material.dispose(); dc.glow.material.dispose(); }
+    dcs.clear();
+    for (const p of Object.values(piles)) { root.remove(p.group, p.count); UI.disposeTree(p.group); UI.disposeTree(p.count); }
+    for (const k of Object.keys(piles)) delete piles[k];
+    for (const f of faces.values()) { f.mats.clear(); }
+    s = null; self.state = null; setButtons([]); ui.sel = null; ui.mode = null; ui.moveMat = false; matHit.visible = false; inspUid = null;
+    banner.visible = false; showcase.visible = false;
+    if (!keepActive) { self.active = false; root.visible = false; }
+  };
+
+  // --- every frame ------------------------------------------------------------------------------------------------------------------
+  self.update = (dt, time, head) => {
+    if (!self.active) return;
+    for (const x of [...sleepers]) { x.t -= dt; if (x.t <= 0) { sleepers.splice(sleepers.indexOf(x), 1); x.res(); } }
+    for (const b of [...btns, ...Object.values(sysBtns)]) b.update(dt, time);
+    const armed = env.now() < exitArmed;
+    if ((sysBtns.exit.st.text === "Sure?") !== armed) sysBtns.exit.set({ text: armed ? "Sure?" : "Exit", tone: armed ? "danger" : "glass" });
+    const muted = env.sound.muted;
+    if ((sysBtns.sound.st.icon === "mute") !== muted) sysBtns.sound.set({ text: muted ? "Muted" : "Sound", icon: muted ? "mute" : "sound" });
+    if (drag) {
+      const pt = pointerPoint(drag.p);
+      if (pt) { root.position.x = pt.x + drag.off.x; root.position.z = pt.z + drag.off.z; if (!drag.keepY) root.position.y = pt.y + drag.off.y; }
+    }
+    // cards
+    const t = time;
+    for (const dc of dcs.values()) {
+      const c = dc.cur, g = dc.tgt;
+      dc.hoverK = smooth(dc.hoverK, time - dc.hoverAt < 0.12 ? 1 : 0, dt, 14);
+      const inHand = dc.v.loc === "hand" && dc.owner === 0;
+      const sel = ui.sel === dc.uid;
+      const rate = 11;
+      c.x = smooth(c.x, g.x, dt, rate); c.z = smooth(c.z, g.z, dt, rate); c.y = smooth(c.y, g.y + (inHand ? 0.02 * dc.hoverK + (sel ? 0.035 : 0) : 0), dt, rate);
+      c.yaw = smooth(c.yaw, g.yaw, dt, rate); c.pitch = smooth(c.pitch, inHand && (dc.hoverK > 0.5 || sel) ? -HAND_TILT - 0.2 : g.pitch, dt, rate);
+      c.flip = smooth(c.flip, g.flip, dt, 13); c.scale = smooth(c.scale, g.scale * (1 + (inHand ? 0.1 : 0.04) * dc.hoverK), dt, rate);
+      dc.off.lerp(dc.offT, 1 - Math.exp(-dt * 16));
+      const moving = Math.hypot(c.x - g.x, c.z - g.z) + Math.abs(c.y - g.y) > 0.004 || Math.abs(c.flip - g.flip) > 0.05;
+      const pileHidden = !moving && (dc.v.loc === "deck" || (dc.v.loc === "gy" && view.gy[dc.owner][view.gy[dc.owner].length - 1] !== dc.uid));
+      dc.group.visible = !pileHidden;
+      if (pileHidden) continue;
+      const dist = Math.hypot(c.x - g.x, c.z - g.z);
+      const lift = Math.min(0.07, dist * 0.35) + Math.abs(Math.sin(c.flip)) * CARD.w * 0.5;
+      dc.group.position.set(c.x + dc.off.x, c.y + dc.off.y + lift, c.z + dc.off.z);
+      dc.group.rotation.set(c.pitch, c.yaw, 0);
+      dc.group.scale.setScalar(c.scale);
+      dc.inner.rotation.y = c.flip;
+      const [col, want] = glowFor(dc);
+      dc.glowT = want; if (want) dc.glowColor.set(col);
+      dc.glowK = smooth(dc.glowK, Math.max(want, 0.5 * dc.hoverK) * (want ? 0.75 + 0.25 * Math.sin(t * 5 + dc.uid) : 1), dt, 12);
+      dc.glow.visible = dc.glowK > 0.02;
+      dc.glow.material.opacity = Math.min(1, dc.glowK);
+      dc.glow.material.color.copy(want ? dc.glowColor : BLUE);
+      if (dc.front.material.uniforms && (dc.v.faceUp || inHand)) updateTilt(dc.front, head, time);
+    }
+    // LP counters count up/down
+    for (let i = 0; i < 2; i++) {
+      const l = lp[i];
+      if (Math.abs(l.shown - l.target) > 0.5) {
+        const step = Math.max(40, Math.abs(l.target - l.shown) * 4) * dt;
+        l.shown += Math.sign(l.target - l.shown) * Math.min(step, Math.abs(l.target - l.shown));
+        redrawLP(i);
+      }
+    }
+    // banner, showcase, inspector
+    if (banner.visible) {
+      bannerT -= dt;
+      banner.material.opacity = Math.min(1, smooth(banner.material.opacity, bannerT > 0.25 ? 1 : 0, dt, 12));
+      banner.scale.setScalar(0.85 + 0.15 * Math.min(1, banner.material.opacity));
+      if (bannerT <= 0 && banner.material.opacity < 0.02) banner.visible = false;
+    }
+    if (showcase.visible) {
+      showcaseT -= dt;
+      const k = showcaseT > 0.2 ? 1 : 0;
+      showcase.scale.setScalar(smooth(showcase.scale.x, k ? 1 : 0.5, dt, 10));
+      showcase.material.opacity = smooth(showcase.material.opacity ?? 1, k, dt, 12);
+      showcase.material.uniforms.uFade.value = 1 - showcase.material.opacity;
+      updateTilt(showcase, head, time);
+      if (showcaseT <= 0 && showcase.scale.x < 0.55) showcase.visible = false;
+    }
+    if (inspCard.visible) updateTilt(inspCard, head, time);
+    for (const c of viewerCards) c.mesh.scale.setScalar(smooth(c.mesh.scale.x, c.owner.hoverAt > time - 0.12 ? 1.1 : 1, dt, 12));
+    updateFx(dt);
+  };
+
+  self.dispose = () => { self.stop(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); };
+
+  // for tests
+  self.debug = {
+    get ui() { return ui; }, get s() { return s; }, dcs, piles, btns, sys: sysBtns, matHit, root, viewerCards, submit, refreshUI,
+    pending: () => ({ awaiting, ui: { ...ui, legal: ui.legal.length } }),
+    suggest: () => chooseAction(s),
+    worldOf(obj) { return obj.getWorldPosition(new THREE.Vector3()).toArray(); },
+    screenOf(obj, camera) { const v = new THREE.Vector3(); obj.getWorldPosition(v); v.project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; },
+  };
+  return self;
+}

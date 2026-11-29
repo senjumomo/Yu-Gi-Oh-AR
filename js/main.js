@@ -6,6 +6,8 @@ import { makeHoloMaterial, holoTexture, updateTilt } from "./shaders.js";
 import { drawPack, drawBackFallback, roundedMask } from "./art.js";
 import { createFx, makeSoftGlow, makeTearGuide, makeSpinner, starTexture } from "./fx.js";
 import { Sound } from "./sound.js";
+import { createDuelScene } from "./duel_scene.js";
+import { STARTER_DECKS } from "./duel_cards.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -32,7 +34,7 @@ const FX_PINNED = params.has("fx") ? Math.max(0, Math.min(2, +params.get("fx")))
 
 const sound = new Sound();
 sound.muted = prefs.get("muted", "0") === "1";
-const state = { phase: "menu", sets: [], chosen: null, set: null, cards: [], pulls: [], idx: 0, rate: null, mode: null,
+const state = { activity: "packs", deck: "dragons_and_warriors", phase: "menu", sets: [], chosen: null, set: null, cards: [], pulls: [], idx: 0, rate: null, mode: null,
   year: null, shelfStart: 0, token: 0 };
 
 // --- three.js setup ---------------------------------------------------------------------------------
@@ -212,6 +214,17 @@ const fx = createFx(world, HOLD);
 keep.add(fx.group);
 fx.setLevel(FX_PINNED ?? 2);
 
+// --- Duel mode (js/duel_scene.js): a playmat on your table --------------------------------------------------
+function toggleSound() {
+  sound.muted = !sound.muted; prefs.set("muted", sound.muted ? "1" : "0"); $("mute").checked = sound.muted;
+  if (!sound.muted) sound.ui("click");
+}
+const duel = createDuelScene({
+  scene, sound, pulse: (...a) => pulse(...a), loadImage: (u) => loadImage(u), getBackTexture: () => getBackTexture(),
+  isXR: () => renderer.xr.isPresenting, now: () => elapsed, toggleSound, leave: () => leave(),
+  get head() { return head; }, get headQuat() { return headQuat; },
+});
+
 // --- Pointers (controllers, hands, or the mouse in the flat preview) ----------------------------------
 const pointers = [];
 const raycaster = new THREE.Raycaster();
@@ -353,6 +366,7 @@ function dropGrabs() {
 // What the pointers can hit right now.
 const screenButtons = [];                               // buttons of the current screen (year chips, summary buttons)
 function interactives() {
+  if (state.phase === "duel") return duel.targets();
   const out = [];
   for (const b of allButtons()) if (b.interactive()) out.push(b.face);
   const ph = state.phase;
@@ -428,6 +442,7 @@ function onDown(p) {
   const h = p.hit;
   if (!h) return;
   const { kind, owner } = h.object.userData;
+  if (kind.startsWith("duel")) { duel.onDown(h, p); return; }
   if (kind === "shelfPack") choosePack(owner);
   else if (kind === "button") { if (owner.press()) { sound.ui("click"); pulse(0.4, 25, p); } }
   else if (kind === "card") grab(p, owner);
@@ -455,6 +470,7 @@ function onDrag(p) {
 }
 function onUp(p) {
   p.tear = null;
+  if (state.phase === "duel") duel.onUp(p);
   release(p);
 }
 
@@ -493,10 +509,7 @@ function dockAction(id) {
     case "skip": skipToSummary(); break;
     case "sets": openYears(); break;
     case "recenter": placeWorld(); break;
-    case "sound":
-      sound.muted = !sound.muted; prefs.set("muted", sound.muted ? "1" : "0"); $("mute").checked = sound.muted;
-      if (!sound.muted) sound.ui("click");
-      break;
+    case "sound": toggleSound(); break;
     case "exit":
       if (!(elapsed < exitArmed)) { exitArmed = elapsed + CONFIRM_S; sound.ui("warn"); return; }
       exitArmed = 0; leave(); break;
@@ -511,7 +524,7 @@ function refreshDock(dt) {
     shelf: ph === "years" || ph === "loading" || ph === "pack" || inCards,
     prev: inCards, skip: inCards,
     sets: ph === "shelf" || ph === "summary",
-    recenter: ph !== "menu", sound: ph !== "menu", exit: ph !== "menu",
+    recenter: ph !== "menu" && ph !== "duel", sound: ph !== "menu" && ph !== "duel", exit: ph !== "menu" && ph !== "duel",
   };
   if (elapsed > shelfArmed) shelfArmed = 0;
   if (elapsed > exitArmed) exitArmed = 0;
@@ -1085,6 +1098,7 @@ function frame(now = performance.now()) {
   }
 
   updatePointers(dt);
+  if (state.phase === "duel") duel.update(dt, time, head);
 
   for (const t of [...tweens]) {
     if (t.epoch !== epoch) { tweens.splice(tweens.indexOf(t), 1); continue; }
@@ -1170,9 +1184,26 @@ renderer.setAnimationLoop(frame);
 
 // --- Menu / sessions ---------------------------------------------------------------------------------
 function beginExperience() {
+  if (state.activity === "duel") { startDuel(); return; }
   state.year = null;
   state.chosen = menuSet || state.sets[0];
   buildShelf({ focus: state.chosen });
+}
+
+function startDuel() {
+  state.token++;
+  clearScene();
+  setPhase("duel");
+  hideInfo(); setPips(null); setHint(""); fx.rays(false);
+  if (state.mode === "flat") {                          // on screen: look down at the mat from the player's seat
+    camera.fov = 52; camera.updateProjectionMatrix();
+    camera.position.set(0, 1.3, 0.2);
+    camera.lookAt(0, 0.72, -0.5);
+  }
+  const mine = STARTER_DECKS[state.deck] || STARTER_DECKS.dragons_and_warriors;
+  const theirs = state.deck === "dragons_and_warriors" ? STARTER_DECKS.spellcasters_and_fiends : STARTER_DECKS.dragons_and_warriors;
+  const seed = params.get("seed");
+  duel.start({ deckCards: [mine.cards, theirs.cards], auto: params.has("autoduel"), seed: seed ? +seed : undefined, first: params.has("first") ? +params.get("first") : undefined });
 }
 
 function showMenu(show) { $("menu").style.display = show ? "flex" : "none"; }
@@ -1181,6 +1212,8 @@ function showMenu(show) { $("menu").style.display = show ? "flex" : "none"; }
 function toMenu() {
   state.token++;
   state.mode = null;
+  duel.stop();
+  camera.position.set(0, 1.45, 0);
   clearScene();
   setPhase("menu");
   hideInfo(); setPips(null); setHint("");
@@ -1216,6 +1249,7 @@ async function startAR() {
 async function startFlat() {
   sound.init();
   camera.fov = 75; camera.updateProjectionMatrix();       // wide, like the headset's view
+  camera.position.set(0, 1.45, 0);
   camera.lookAt(0, 1.2, -0.6);                            // look down at the packs, as you would in the headset
   world.scale.setScalar(1.1);                             // (life-size in the headset; bigger on a flat screen)
   state.mode = "flat"; needsPlace = true;
@@ -1260,11 +1294,44 @@ function fillSets(filter) {
   if (keepSel) selectSet(keepSel); else { menuSet = null; $("pickName").textContent = "No sets match"; $("pickSub").textContent = ""; }
 }
 
+function setActivity(a) {
+  state.activity = a;
+  $("modePacks").classList.toggle("on", a === "packs"); $("modeDuel").classList.toggle("on", a === "duel");
+  $("packPick").style.display = a === "packs" ? "" : "none";
+  $("duelPick").style.display = a === "duel" ? "block" : "none";
+  $("enterAR").textContent = a === "duel" ? "Duel in AR" : "Enter AR";
+}
+function fillDecks() {
+  const box = $("myDecks");
+  box.innerHTML = "";
+  for (const [id, d] of Object.entries(STARTER_DECKS)) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "deck" + (id === state.deck ? " sel" : ""); b.dataset.id = id;
+    b.innerHTML = "<b></b><small></small>";
+    b.children[0].textContent = d.name; b.children[1].textContent = `${d.cards.length} cards · the AI plays the other deck`;
+    b.addEventListener("click", () => { state.deck = id; prefs.set("deck", id); fillDecks(); });
+    box.appendChild(b);
+  }
+}
+
 async function init() {
+  state.deck = prefs.get("deck", state.deck);
+  if (!STARTER_DECKS[state.deck]) state.deck = "dragons_and_warriors";
+  fillDecks();
+  $("modePacks").addEventListener("click", () => setActivity("packs"));
+  $("modeDuel").addEventListener("click", () => setActivity("duel"));
+  const wanted = params.get("mode");
+  if (wanted === "duel") setActivity("duel");
+  $("flat").addEventListener("click", startFlat);
+  $("enterAR").addEventListener("click", startAR);
+  $("mute").addEventListener("change", (e) => { sound.muted = e.target.checked; prefs.set("muted", sound.muted ? "1" : "0"); });
   $("status").textContent = "Loading the sets…";
   $("mute").checked = sound.muted;
   $("quality").value = prefs.get("quality", "sharp");
   $("quality").addEventListener("change", (e) => prefs.set("quality", e.target.value));
+  const supported = navigator.xr ? await navigator.xr.isSessionSupported("immersive-ar").catch(() => false) : false;
+  $("enterAR").disabled = !supported;
+  $("arNote").textContent = supported ? "" : "Augmented reality isn't available in this browser: open this page in the Meta Quest Browser. You can still try it on screen.";
   try {
     state.sets = await P.loadSets();
   } catch (e) {
@@ -1275,14 +1342,8 @@ async function init() {
   $("filter").addEventListener("input", (e) => fillSets(e.target.value));
   $("status").textContent = `${state.sets.length} sets ready.`;
   fetch("https://open.er-api.com/v6/latest/USD").then((r) => r.json()).then((j) => { state.rate = j.rates?.ZAR || null; }).catch(() => {});
-  const supported = navigator.xr ? await navigator.xr.isSessionSupported("immersive-ar").catch(() => false) : false;
-  $("enterAR").disabled = !supported;
-  $("arNote").textContent = supported ? "" : "Augmented reality isn't available in this browser: open this page in the Meta Quest Browser. You can still try it on screen.";
-  $("enterAR").addEventListener("click", startAR);
-  $("flat").addEventListener("click", startFlat);
-  $("mute").addEventListener("change", (e) => { sound.muted = e.target.checked; prefs.set("muted", sound.muted ? "1" : "0"); });
   window.__packvr = {                                   // for automated tests (tools/e2e*.mjs)
-    state, startFlat, startAR, pointers, handPtrs, cards, shelf, dockBtn, pager, screenButtons, fx, interactives, world, camera,
+    state, duel, startFlat, startAR, pointers, handPtrs, cards, shelf, dockBtn, pager, screenButtons, fx, interactives, world, camera,
     /** For each thing a pinch could grab: where [pos] (world) is in its own frame, and whether it's within reach. */
     reachOf(pos) {
       const p = new THREE.Vector3(...pos);
