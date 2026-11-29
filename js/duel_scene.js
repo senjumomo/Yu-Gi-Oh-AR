@@ -682,6 +682,21 @@ export function createDuelScene(env) {
     m.position.set((from.x + to.x) / 2, Math.max(from.y, to.y) + 0.02, (from.z + to.z) / 2); m.renderOrder = 59;
     root.add(m); fxList.push({ m, age: 0, dur, len, kind: "slash" });
   }
+  // A red wash at the edges of your view when you take a big hit (head-locked: it follows where you look).
+  const hitMat = new THREE.MeshBasicMaterial({ map: tex("vignette", 256, 256, (x, w, h) => {
+    const g = x.createRadialGradient(w / 2, h / 2, w * 0.14, w / 2, h / 2, w * 0.38);
+    g.addColorStop(0, "rgba(255,40,50,0)"); g.addColorStop(0.55, "rgba(255,30,45,0.4)"); g.addColorStop(1, "rgba(255,20,40,0.95)");
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+  }), transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const hitFx = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), hitMat);
+  hitFx.renderOrder = 200; hitFx.visible = false; hitFx.frustumCulled = false;
+  if (env.camera) { env.camera.add(hitFx); hitFx.position.set(0, 0, -0.28); } else env.scene.add(hitFx);
+  let hitK = 0;
+  const hitFlash = (k) => { hitK = Math.max(hitK, Math.min(1, k)); };
+  function updateHit(dt) {
+    hitK = Math.max(0, hitK - dt * 1.4);
+    hitFx.visible = hitK > 0.01; hitMat.opacity = hitK;
+  }
   const shakes = [];
   function shake(obj, amp = 0.006, dur = 0.45) { shakes.push({ obj, base: obj.position.clone(), age: 0, dur, amp }); }
   /** The ring + light column every summon gets, tinted by the card's attribute (stronger for big monsters). */
@@ -889,6 +904,7 @@ export function createDuelScene(env) {
         if (ev.t === "damage") {
           sfx("buildup", 0.25, 2.2); env.pulse(0.5, 80); env.sound.ui("hit");
           const big = ev.amount >= 1500;
+          if (i === 0 && ev.amount >= 1000) hitFlash(0.35 + ev.amount / 5000);
           shake(l.mesh, big ? 0.012 : 0.006, big ? 0.7 : 0.45); shockRing(at.clone().setY(0.012), UI.THEME.red, big ? 0.3 : 0.18, 0.6); flash(at, 0xff3040, big ? 0.3 : 0.18, 0.5);
           if (big) burst(at, { count: 30, color: 0xff6070, speed: 0.3 });
         } else { sfx("twinkle", 0.5, 1.3); shockRing(at.clone().setY(0.012), UI.THEME.mint, 0.2, 0.7); beam(at.clone().setY(0.012), UI.THEME.mint, 0.04, 0.12, 0.7); }
@@ -1492,7 +1508,7 @@ export function createDuelScene(env) {
     for (const vc of viewerCards) if (time - vc.owner.hoverAt < 0.12 && vc.owner.hoverAt > best) { best = vc.owner.hoverAt; hov = vc.owner.uid; }
     if (hov != null && hov === dwell.uid) { dwell.t += dt; if (dwell.t > 0.4 && inspUid !== hov) inspectCard(hov); } else { dwell.uid = hov; dwell.t = 0; }
     updateFx(dt);
-    updateAmbient(dt, time);
+    updateAmbient(dt, time); updateHit(dt);
   };
   function updateAmbient(dt, time) {
     ring.rotation.z += dt * 0.05;
@@ -1520,7 +1536,7 @@ export function createDuelScene(env) {
   }
   const dwell = { uid: null, t: 0 };
 
-  self.dispose = () => { self.stop(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); ringTex.dispose(); };
+  self.dispose = () => { self.stop(); hitFx.parent?.remove(hitFx); hitMat.dispose(); env.scene.remove(root); UI.disposeTree(root); matTex.dispose(); ringTex.dispose(); };
 
   // for tests
   self.debug = {
@@ -1534,6 +1550,7 @@ export function createDuelScene(env) {
       view = viewFromEngine(); retarget(); Object.assign(dc.cur, dc.tgt); refreshUI();
       return uid;
     },
+    hitFlash, hitState: () => ({ k: hitK, vis: hitFx.visible, pos: hitFx.position.toArray(), op: hitMat.opacity }),
     clearField(player) { for (const u of [...s.players[player].mz]) if (u != null) testing.toGy(s, u); view = viewFromEngine(); retarget(); refreshUI(); },
     clearHand(player) { testing.clearHand(s, player); view = viewFromEngine(); retarget(); refreshUI(); },
     settle() { testing.settle(s); view = viewFromEngine(); retarget(); refreshUI(); },

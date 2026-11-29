@@ -225,8 +225,9 @@ const duel = createDuelScene({
   scene, sound, pulse: (...a) => pulse(...a), loadImage: (u) => loadImage(u), getBackTexture: () => getBackTexture(),
   isXR: () => renderer.xr.isPresenting, now: () => elapsed, toggleSound, leave: () => leave(),
   poke: () => pokeOn(), togglePoke: () => { try { localStorage.setItem("yugioh.poke", pokeOn() ? "0" : "1"); } catch (e) { /* private window */ } },
-  get head() { return head; }, get headQuat() { return headQuat; },
+  get head() { return head; }, get headQuat() { return headQuat; }, get camera() { return camera; },
 });
+scene.add(camera);                                   // (so things can be attached to the viewer's head: the red hit flash)
 
 // --- Pointers (controllers, hands, or the mouse in the flat preview) ----------------------------------
 const pointers = [];

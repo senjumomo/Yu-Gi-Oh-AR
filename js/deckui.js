@@ -203,6 +203,11 @@ export function initDeckUI({ loadJson = (u) => fetch(u).then((r) => r.json()) } 
     scope.appendChild(row);
     const info = $('bSetInfo'), prog = B.set !== 'all' && DL.ALL.cards ? DL.setProgress(B.set) : null;
     info.textContent = prog ? `${prog.name}: ${prog.playable} of ${prog.total} cards playable` + (prog.missing.length ? ` · still to do: ${prog.missing.map((m) => m.name).slice(0, 12).join(', ')}${prog.missing.length > 12 ? '…' : ''}` : ' · complete!') : '';
+    if (prog) {                                                  // a progress bar under the line: how much of the set the duel can play
+      const bar = document.createElement('div'); bar.className = 'setBar';
+      const fill = document.createElement('i'); fill.style.width = Math.round(100 * prog.playable / prog.total) + '%'; bar.appendChild(fill);
+      info.appendChild(bar);
+    }
     $('bTypes').innerHTML = '';
   }
   function openBuilder(deck) {

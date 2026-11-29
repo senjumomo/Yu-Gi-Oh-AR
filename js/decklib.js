@@ -243,8 +243,8 @@ function structureDecks() {
 /** All ready-made decks: the two hand-tuned starters, then one per theme. */
 export function presetDecks() {
   const starters = [
-    { id: 'theme:starter-dragons', name: 'Dragons & Warriors', tag: 'The classic: big hitters and traps.', cards: sortDeck(STARTER_DECKS.dragons_and_warriors.cards), extra: [], hero: 'blue_eyes_white_dragon', kind: 'preset' },
-    { id: 'theme:starter-casters', name: 'Spellcasters & Fiends', tag: 'Magic, monsters and tricks.', cards: sortDeck(STARTER_DECKS.spellcasters_and_fiends.cards), extra: [], hero: 'dark_magician', kind: 'preset' },
+    { id: 'theme:starter-dragons', name: 'Dragons & Warriors', tag: 'The classic: big hitters and traps.', cards: sortDeck(STARTER_DECKS.dragons_and_warriors.cards), extra: [], hero: 'red_eyes_black_dragon', kind: 'preset' },
+    { id: 'theme:starter-casters', name: 'Spellcasters & Fiends', tag: 'Magic, monsters and tricks.', cards: sortDeck(STARTER_DECKS.spellcasters_and_fiends.cards), extra: [], hero: 'la_jinn', kind: 'preset' },
   ];
   return [...starters, ...lobDecks(), ...mrdDecks(), ...structureDecks(), ...THEMES.map(buildThemeDeck)];
 }

@@ -57,8 +57,8 @@ oldest first (Legend of Blue Eyes is done except the Extra Deck cards).
 - **Damage Step / battle timing** (currently simplified: no responses between damage calculation and the end of battle).
 
 ### 3. Quality and polish (any time, pure scene/UI work; do not combine with engine work)
-- ~~Better card animations~~ done: attribute-coloured summon ring + light column, attack slash, destruction ring, LP plate shake/ring on damage, bigger victory/defeat finish with a turn/LP summary (`shockRing/beam/slash/shake/summonFx` in `js/duel_scene.js`). Still open: a full-screen red pulse on big damage, card-specific effect art.
-- Start page and deck builder: the opponent list and the builder's set/type filters are now dropdowns (were ~25 chips each). Still open: per-deck artwork on the carousel (most presets reuse Blue-Eyes/Dark Magician art), a nicer set picker with progress bars.
+- ~~Better card animations~~ done: attribute-coloured summon ring + light column, attack slash, destruction ring, LP plate shake/ring on damage, bigger victory/defeat finish with a turn/LP summary (`shockRing/beam/slash/shake/summonFx` in `js/duel_scene.js`). A red wash at the edges of your view (head-locked quad on the camera, `hitFlash` in `js/duel_scene.js`) when you take 1000+ damage. Still open: card-specific effect art.
+- Start page and deck builder: the opponent list and the builder's set/type filters are now dropdowns (were ~25 chips each). The set filter shows a completion bar, and the two starter decks have their own hero art (Red-Eyes, La Jinn). Still open: a set picker with a cover card per set.
 - Performance on the real headset: the rune ring and embers in `updateAmbient` (`js/duel_scene.js`) are the first things to thin out if frames drop.
 
 ### 4. Not for an agent: needs the owner's real Quest
